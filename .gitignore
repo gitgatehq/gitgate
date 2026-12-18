@@ -1,0 +1,23 @@
+# SwiftPM, Xcode and local builds
+/.build/
+/.swiftpm/
+/dist/
+DerivedData/
+xcuserdata/
+.DS_Store
+*.xcuserstate
+
+# Local configuration and signing material
+.env
+.env.*
+*.cer
+*.certSigningRequest
+*.provisionprofile
+*.mobileprovision
+*.keychain-db
+*.p8
+*.p12
+*.pem
+*.key
+*.dmg
+*.app/
