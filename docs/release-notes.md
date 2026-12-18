@@ -1,3 +1,3 @@
-GitGate can now check for updates from the app menu. Turn on automatic checks in Settings to hear about new versions. You choose when to install and relaunch.
+The disk image now shows where to drag GitGate. Opening the app directly from the image offers to install it in Applications. If GitGate is already installed, you can reveal your existing copy in Finder.
 
-Git commands never trigger update checks.
+Updating through GitGate? Just choose Install Update. Your app stays in its current folder.

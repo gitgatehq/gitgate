@@ -35,7 +35,7 @@ On a Mac with Touch ID, **Settings → Test Touch ID** exercises a temporary pro
 
 ## Releases
 
-Install [create-dmg](https://github.com/create-dmg/create-dmg) and set up a Developer ID Application signing identity and a `notarytool` profile in Keychain. Use a matching provisioning profile and entitlements for your Apple team and app.
+Install [uv](https://docs.astral.sh/uv/) and set up a Developer ID Application signing identity and a `notarytool` profile in Keychain. Use a matching provisioning profile and entitlements for your Apple team and app.
 
 Export these variables or put the assignments in `.env.release` at the repository root. Only `make release` loads this local Bash file. Keep private keys and passwords in Keychain.
 
@@ -49,7 +49,7 @@ GITGATE_NOTARY_PROFILE="my-notary-profile"
 For a separate distribution, run `swift package resolve` and then `.build/artifacts/sparkle/Sparkle/bin/generate_keys --account GitGate` once. Keep the private key in Keychain. In [Info.plist](../Resources/Info.plist), set `SUPublicEDKey` to the public key and `SUFeedURL` to your own GitHub repository’s `releases/latest/download/appcast.xml` URL.
 
 1. Increment both version fields in Info.plist, update the [in-app release notes](release-notes.md) and README links, then run the tests.
-2. On Apple silicon, run `make release`. It signs the app and DMG, notarizes and staples the image, checks Gatekeeper, then signs and verifies the update feed and final DMG.
+2. On Apple silicon, run `make release`. It signs the app, builds the [installer layout](../scripts/installer) with `uvx dmgbuild`, signs and notarizes the DMG, staples the ticket and checks Gatekeeper. It then signs and verifies the Sparkle feed and DMG.
 3. Attach the versioned DMG, its `.sha256` file and `appcast.xml` from `dist/` to the matching GitHub release. Publish all three together as **Latest**. Editing the signed feed breaks verification.
 
 To test an upgrade, open a separate copy of an earlier Sparkle-enabled release, select **Check for Updates…**, install and verify the new version after relaunch.

@@ -4,11 +4,11 @@
 <h1 align="center">GitGate</h1>
 <p align="center">Git credentials and commit identities for macOS</p>
 <p align="center">
-  <strong><a href="https://github.com/quandelia/gitgate/releases/download/v0.1.4/GitGate-0.1.4-arm64.dmg">Download for macOS</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/quandelia/gitgate/releases/tag/v0.1.4">Release notes</a>
+  <strong><a href="https://github.com/quandelia/gitgate/releases/download/v0.1.5/GitGate-0.1.5-arm64.dmg">Download for macOS</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/quandelia/gitgate/releases/tag/v0.1.5">Release notes</a>
   &nbsp; · &nbsp; <a href="docs/development.md">Build from source</a>
 </p>
-<p align="center"><sub>v0.1.4 &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Git 2.36+</sub></p>
+<p align="center"><sub>v0.1.5 &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Git 2.36+</sub></p>
 
 ![GitGate showing repository access, token expiry dates and Touch ID](docs/access.png)
 
@@ -16,8 +16,8 @@ Keep using `git clone`, `git pull` and `git push`. When Git needs a token for a 
 
 ## Install
 
-1. Open the [signed and notarized disk image](https://github.com/quandelia/gitgate/releases/download/v0.1.4/GitGate-0.1.4-arm64.dmg) and drag **GitGate** to **Applications**.
-2. Eject the disk image and open GitGate from Applications.
+1. Open the [signed and notarized disk image](https://github.com/quandelia/gitgate/releases/download/v0.1.5/GitGate-0.1.5-arm64.dmg) and drag **GitGate** to **Applications**.
+2. Open GitGate from Applications and eject the disk image. If you open GitGate directly from the image, choose **Move to Applications**.
 3. Select **Enable GitGate**. GitGate takes over HTTPS authentication for all servers until you disconnect. SSH authentication stays unchanged.
 4. Clone or pull a private repository over HTTPS. Check the server and repository in the prompt, then enter a token or [import one from Keychain](docs/import.png).
 

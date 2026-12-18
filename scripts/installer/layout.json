@@ -1,0 +1,15 @@
+{
+  "title": "GitGate",
+  "icon": "GitGate.app/Contents/Resources/GitGate.icns",
+  "background": "background.png",
+  "window": {
+    "position": { "x": 360, "y": 260 },
+    "size": { "width": 580, "height": 324 }
+  },
+  "icon-size": 104,
+  "text-size": 13,
+  "contents": [
+    { "x": 148, "y": 185, "path": "GitGate.app" },
+    { "x": 432, "y": 185, "path": "/Applications", "type": "link" }
+  ]
+}

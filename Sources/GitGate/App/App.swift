@@ -9,6 +9,7 @@ struct Main {
             if arguments.count == 3 { CredentialHelper.run(operation: arguments[2], workspace: .local) }
             return
         }
+        if Installer.runIfNeeded() { return }
         GitGateApp.main()
     }
 }
