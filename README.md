@@ -4,11 +4,11 @@
 <h1 align="center">GitGate</h1>
 <p align="center">Git credentials and commit identities for macOS</p>
 <p align="center">
-  <strong><a href="https://github.com/quandelia/gitgate/releases/download/v0.1.3/GitGate-0.1.3-arm64.dmg">Download for macOS</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/quandelia/gitgate/releases/tag/v0.1.3">Release notes</a>
+  <strong><a href="https://github.com/quandelia/gitgate/releases/download/v0.1.4/GitGate-0.1.4-arm64.dmg">Download for macOS</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/quandelia/gitgate/releases/tag/v0.1.4">Release notes</a>
   &nbsp; · &nbsp; <a href="docs/development.md">Build from source</a>
 </p>
-<p align="center"><sub>v0.1.3 &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Git 2.36+</sub></p>
+<p align="center"><sub>v0.1.4 &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Git 2.36+</sub></p>
 
 ![GitGate showing repository access, token expiry dates and Touch ID](docs/access.png)
 
@@ -16,12 +16,18 @@ Keep using `git clone`, `git pull` and `git push`. When Git needs a token for a 
 
 ## Install
 
-1. Open the [signed and notarized disk image](https://github.com/quandelia/gitgate/releases/download/v0.1.3/GitGate-0.1.3-arm64.dmg) and drag **GitGate** to **Applications**.
+1. Open the [signed and notarized disk image](https://github.com/quandelia/gitgate/releases/download/v0.1.4/GitGate-0.1.4-arm64.dmg) and drag **GitGate** to **Applications**.
 2. Eject the disk image and open GitGate from Applications.
 3. Select **Enable GitGate**. GitGate takes over HTTPS authentication for all servers until you disconnect. SSH authentication stays unchanged.
 4. Clone or pull a private repository over HTTPS. Check the server and repository in the prompt, then enter a token or [import one from Keychain](docs/import.png).
 
 You can quit GitGate after setup. Git starts the helper when it needs credentials.
+
+## Updates
+
+Choose **GitGate → Check for Updates…** or enable automatic checks in **Settings**. You decide when to install. Only the desktop app checks for updates. Git commands never trigger a check.
+
+Upgrading from v0.1.3 or earlier? Quit GitGate and replace the app in its current folder once using the DMG. This keeps the path Git uses for authentication.
 
 ## Choose where a token works
 
@@ -34,7 +40,7 @@ You can quit GitGate after setup. Git starts the helper when it needs credential
 <details>
 <summary>Switching from Git Credential Manager</summary>
 
-On the next matching HTTPS request, GitGate can offer to copy a personal access token from the default macOS Keychain store. The original stays in place. GitGate cannot renew browser sign-ins. For those accounts, choose **Use another token**.
+On the next matching HTTPS request, GitGate can offer to copy a personal access token from the default macOS Keychain store. The original stays in place. Imported tokens show **Unknown** expiry because importing skips the provider lookup. GitGate cannot renew browser sign-ins. For those accounts, choose **Use another token**.
 
 <p align="center"><img src="docs/import.png" width="480" alt="Review the account, repository scope and Touch ID setting before importing a token"></p>
 </details>

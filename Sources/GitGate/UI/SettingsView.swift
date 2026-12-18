@@ -38,6 +38,10 @@ struct SettingsView: View {
             Text(Keychain.hasAppIdentity ? "Local apps can request tokens through Git. Touch ID protects retrieval." :
                     "Touch ID needs a provisioned build. Local apps can request unprotected tokens through Git.")
                 .foregroundStyle(Ink.muted)
+            if let updates = AppUpdates.shared {
+                Hairline()
+                UpdateSettings(updates: updates)
+            }
             Hairline()
             Text("Scanned folders").fontWeight(.semibold)
             if store.config.folders.isEmpty { Text("No folders selected").foregroundStyle(Ink.muted) }
@@ -79,5 +83,19 @@ struct SettingsView: View {
     private func perform(_ work: () throws -> Void) {
         error = nil
         do { try work() } catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct UpdateSettings: View {
+    @ObservedObject var updates: AppUpdates
+
+    var body: some View {
+        HStack {
+            Toggle("Automatically check for updates", isOn: Binding(
+                get: { updates.automaticChecks }, set: { updates.setAutomaticChecks($0) }
+            )).toggleStyle(.switch)
+            Spacer()
+            CheckForUpdates(updates: updates).buttonStyle(ActionStyle())
+        }
     }
 }

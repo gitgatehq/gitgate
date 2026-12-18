@@ -15,6 +15,7 @@ struct Main {
 
 struct GitGateApp: App {
     @State private var store: Store
+    private let updates = AppUpdates.shared
 
     init() {
         let state = Store()
@@ -34,6 +35,9 @@ struct GitGateApp: App {
         .windowResizability(.contentMinSize)
         .windowStyle(.hiddenTitleBar)
         .commands {
+            CommandGroup(after: .appInfo) {
+                if let updates { CheckForUpdates(updates: updates) }
+            }
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { store.editor = .settings }.keyboardShortcut(",")
             }
@@ -73,6 +77,7 @@ private struct QuickMenu: View {
             } label: { Label(tab.rawValue, systemImage: tab.icon) }
         }
         Divider()
+        if let updates = AppUpdates.shared { CheckForUpdates(updates: updates) }
         Button("Quit GitGate") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }

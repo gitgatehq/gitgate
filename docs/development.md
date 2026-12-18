@@ -1,6 +1,6 @@
 # Developing GitGate
 
-The Swift package has one executable and no external dependencies. Git invokes the same executable with `--credential-helper` for HTTPS requests. The helper opens a window only when it needs input.
+Git invokes the same executable with `--credential-helper` for HTTPS requests. The helper exits before the desktop app starts [Sparkle](https://sparkle-project.org/), the only external dependency. Local builds omit the update feed.
 
 | Directory | Responsibility |
 | --- | --- |
@@ -46,7 +46,13 @@ GITGATE_ENTITLEMENTS="$HOME/signing/app.entitlements"
 GITGATE_NOTARY_PROFILE="my-notary-profile"
 ```
 
-Check the version in [Info.plist](../Resources/Info.plist) and run the tests. `make release` signs the app and DMG for the current Mac architecture, submits the DMG to Apple, staples the ticket and checks Gatekeeper. It writes the image and its SHA-256 checksum to `dist/`. It never publishes or overwrites an existing DMG.
+For a separate distribution, run `swift package resolve` and then `.build/artifacts/sparkle/Sparkle/bin/generate_keys --account GitGate` once. Keep the private key in Keychain. In [Info.plist](../Resources/Info.plist), set `SUPublicEDKey` to the public key and `SUFeedURL` to your own GitHub repository’s `releases/latest/download/appcast.xml` URL.
+
+1. Increment both version fields in Info.plist, update the [in-app release notes](release-notes.md) and README links, then run the tests.
+2. On Apple silicon, run `make release`. It signs the app and DMG, notarizes and staples the image, checks Gatekeeper, then signs and verifies the update feed and final DMG.
+3. Attach the versioned DMG, its `.sha256` file and `appcast.xml` from `dist/` to the matching GitHub release. Publish all three together as **Latest**. Editing the signed feed breaks verification.
+
+To test an upgrade, open a separate copy of an earlier Sparkle-enabled release, select **Check for Updates…**, install and verify the new version after relaunch.
 
 The menu bar, app and disk image share the [same mark](../Sources/GitGate/UI/GateMark.swift). After changing it, run `make build` and copy `.build/GitGate.iconset/icon_256x256.png` to `docs/gitgate.png` for the README.
 
