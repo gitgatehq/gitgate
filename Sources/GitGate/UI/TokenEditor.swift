@@ -5,16 +5,18 @@ struct TokenEditor: View {
     let store: Store
     let item: Credential?
     let request: AccessRequest?
-    private let supportsTouchID: Bool
     let finish: ((Bool) -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var destination: String
     @State private var provider: Provider
+    @State private var nickname: String
     @State private var username: String
-    @State private var repos: String
+    @State private var repos: [String]
+    @State private var choosingRepos = false
+    @State private var reviewingImport = false
+    @State private var verified: Credential?
     @State private var allRepositories: Bool
     @State private var token = ""
-    @State private var protected: Bool
     @State private var selected: Credential?
     @State private var matches: [KeychainImport]
     @State private var importing: KeychainImport?
@@ -24,22 +26,21 @@ struct TokenEditor: View {
     @FocusState private var focus: Input?
 
     init(store: Store, item: Credential?, request: AccessRequest? = nil, matches: [KeychainImport] = [],
-         supportsTouchID: Bool = Keychain.hasAppIdentity, finish: ((Bool) -> Void)? = nil) {
+         finish: ((Bool) -> Void)? = nil) {
         self.store = store
         self.item = item
         self.request = request
-        self.supportsTouchID = supportsTouchID
         self.finish = finish
         _matches = State(initialValue: matches)
         _importing = State(initialValue: matches.count == 1 ? matches.first : nil)
         let scope = item?.scope ?? request?.target.scope
         _destination = State(initialValue: scope?.path ?? "")
+        _nickname = State(initialValue: item?.name ?? "")
         _username = State(initialValue: request?.username ?? item?.account ?? "")
-        _provider = State(initialValue: item?.provider ?? (request?.username == nil ? .suggested(for: scope?.host ?? "") : .git))
-        _repos = State(initialValue: item?.repositories.joined(separator: ", ") ?? request?.target.repo ?? "")
+        let suggested = store.provider(for: scope?.host ?? "")
+        _provider = State(initialValue: item?.provider ?? (request?.username == nil ? suggested : .git))
+        _repos = State(initialValue: item?.repositories ?? request.map { [$0.target.repo] } ?? [])
         _allRepositories = State(initialValue: item?.repositories.isEmpty ?? false)
-        let preferTouchID = supportsTouchID && UserDefaults.standard.bool(forKey: "preferTouchID")
-        _protected = State(initialValue: item?.biometric ?? preferTouchID)
     }
 
     private var scope: Scope? {
@@ -47,66 +48,74 @@ struct TokenEditor: View {
         return try? Scope(path.hasPrefix("https://") ? String(path.dropFirst(8)) : path)
     }
 
-    private var canShare: Bool { scope?.owner.isEmpty == false }
+    private var canShare: Bool {
+        guard let scope, !scope.owner.isEmpty else { return false }
+        if item == nil, let request, store.config.credential(for: request.target) != nil { return false }
+        return item != nil || !store.config.credentials.contains { $0.scope == scope && $0.repositories.isEmpty }
+    }
     private var isFirstVisit: Bool {
         guard let request else { return false }
         return !store.config.credentials.contains { $0.scope.host == request.target.scope.host }
     }
 
     private var reusable: [Credential] {
-        guard let request, item == nil else { return [] }
+        guard finish != nil, let request, item == nil else { return [] }
         return request.reusable(in: store.config)
     }
 
     private var title: String {
-        if !matches.isEmpty { return "Import from Keychain" }
-        if request == nil { return item == nil ? "Add access" : "Replace token" }
-        return item == nil ? "Authentication required" : "Check access"
+        if !matches.isEmpty { return "Importer du trousseau" }
+        if request == nil || finish == nil { return item == nil ? "Ajouter un jeton" : "Remplacer le jeton" }
+        return item == nil ? "Authentification requise" : "Vérifier l’accès"
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 13) {
             header
             if let item, let request {
                 let rejected = store.activity[item.id]?.rejected.contains(request.target.repo) == true
-                Text(item.expired ? "This token has expired. Replace it for \(item.target)." :
-                        rejected ? "Git reported a rejection. Check repository permissions or replace the token for \(item.target)." :
-                        "Token missing from Keychain. Replace it for \(item.target).")
-                    .foregroundStyle(Ink.amber).fixedSize(horizontal: false, vertical: true)
+                Text(item.expired ? "Ce jeton a expiré. Remplacez-le pour \(item.target)." :
+                        rejected ? "Git a refusé cet accès. Vérifiez les permissions ou remplacez le jeton pour \(item.target)." :
+                        "Jeton absent du trousseau. Remplacez-le pour \(item.target).")
+                    .foregroundStyle(Color.orange).fixedSize(horizontal: false, vertical: true)
             }
-            if matches.isEmpty, isFirstVisit, let request {
-                Text("First connection to \(request.target.scope.host). Check the server address before continuing.")
-                    .foregroundStyle(Ink.amber).fixedSize(horizontal: false, vertical: true)
+            if matches.isEmpty, isFirstVisit, finish != nil, let request {
+                Text("Première connexion à \(request.target.scope.host). Vérifiez l’adresse du serveur avant de continuer.")
+                    .foregroundStyle(Color.orange).fixedSize(horizontal: false, vertical: true)
             }
-            if request == nil && item == nil {
-                Field(name: "Server and optional group") {
-                    TextField("git.example.org/team", text: $destination)
-                }
-            }
+            if request == nil && item == nil { destinationField }
             if matches.isEmpty {
                 accessFields
             } else {
                 importFields
             }
-            if selected == nil {
-                if item == nil { repositoryScope }
-                protection
-            }
-            if let error { Text(error).foregroundStyle(Ink.amber).fixedSize(horizontal: false, vertical: true) }
-            Hairline()
+            if selected == nil && item == nil { repositoryScope }
+            if let error { Text(error).foregroundStyle(Color.orange).fixedSize(horizontal: false, vertical: true) }
+            Divider()
             actions
         }
         .disabled(busy).interactiveDismissDisabled(busy)
-        .font(.system(size: 14)).padding(24).frame(width: 520).controlSize(.large)
-        .foregroundStyle(Ink.text).background(Ink.panel).tint(Ink.mint).preferredColorScheme(.dark)
+        .font(.system(size: 14)).padding(22).frame(width: 520).controlSize(.large)
+        .tint(Palette.adaptiveMint).preferredColorScheme(.dark)
         .onChange(of: scope?.host) { _, host in
             token = ""
             error = nil
-            provider = .suggested(for: host ?? "")
+            provider = store.provider(for: host ?? "")
         }
-        .onChange(of: provider) { error = nil }
+        .onChange(of: provider) { verified = nil; error = nil }
+        .onChange(of: token) { verified = nil; error = nil }
+        .sheet(isPresented: $reviewingImport) { ImportReview(store: store) { dismiss() } }
+        .sheet(isPresented: $choosingRepos) {
+            if let scope {
+                let draft = Credential(scope: scope, repositories: repos, account: username, name: nickname)
+                TokenScopeEditor(store: store, item: draft, onSelect: { names in
+                    repos = names
+                    allRepositories = names.isEmpty
+                }, group: allRepositories)
+            }
+        }
         .onChange(of: importing) { allRepositories = false }
-        .onChange(of: scope) { allRepositories = false }
+        .onChange(of: scope) { allRepositories = false; repos = []; verified = nil }
         .onChange(of: matches.isEmpty, initial: true) { _, showForm in
             guard showForm else { return }
             if item == nil { allRepositories = false }
@@ -119,15 +128,15 @@ struct TokenEditor: View {
 
     private var header: some View {
         HStack(spacing: 13) {
-            Image(systemName: matches.isEmpty ? "server.rack" : "key.horizontal")
-                .font(.system(size: 21, weight: .medium)).foregroundStyle(Ink.mint)
+            Image(systemName: matches.isEmpty ? "key" : "tray.and.arrow.down")
+                .font(.system(size: 21, weight: .medium)).foregroundStyle(Palette.adaptiveMint)
                 .frame(width: 44, height: 44)
-                .background(Ink.mint.opacity(0.10), in: .rect(cornerRadius: 12))
+                .background(Palette.adaptiveMint.opacity(0.10), in: .rect(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.system(size: 20, weight: .semibold)).tracking(-0.4)
                 if let path = request?.target.path ?? item?.target {
                     Text(path).font(.system(size: 13, design: .monospaced))
-                        .foregroundStyle(Ink.muted).textSelection(.enabled).lineLimit(3).truncationMode(.middle).help(path)
+                        .foregroundStyle(Color.secondary).textSelection(.enabled).lineLimit(3).truncationMode(.middle).help(path)
                 }
             }
         }
@@ -137,123 +146,173 @@ struct TokenEditor: View {
     private var importFields: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 10) {
-                Image(systemName: "person.crop.circle").font(.system(size: 18)).foregroundStyle(Ink.muted)
+                Image(systemName: "person.crop.circle").font(.system(size: 18)).foregroundStyle(Color.secondary)
                 if matches.count == 1, let importing {
                     Text(importing.account).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                         .help(importing.account)
                 } else {
-                    Picker("Keychain account", selection: $importing) {
-                        Text("Choose an account").tag(KeychainImport?.none)
+                    Picker("Compte du trousseau", selection: $importing) {
+                        Text("Choisir un compte").tag(KeychainImport?.none)
                         ForEach(matches, id: \.self) { match in
                             Text(match.account).tag(Optional(match))
                         }
                     }.labelsHidden().controlSize(.regular)
                 }
                 Spacer()
-                Button("Use another token") {
+                Button("Utiliser un autre jeton") {
                     matches = []
                     importing = nil
                     error = nil
-                }.buttonStyle(.plain).foregroundStyle(Ink.mint).font(.system(size: 13, weight: .medium)).fixedSize()
+                }.buttonStyle(.plain).foregroundStyle(Palette.adaptiveMint).font(.system(size: 13, weight: .medium)).fixedSize()
             }
-            Text("Import a personal access token. The original stays in Keychain. GitGate can’t renew browser sign-ins.")
-                .foregroundStyle(Ink.muted).font(.system(size: 13)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            Text("L’original reste accessible en dehors de GitGate. Pour un accès exclusif, créez un jeton dédié.")
+                .foregroundStyle(Color.secondary).font(.system(size: 13)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var actions: some View {
         HStack(spacing: 10) {
             if busy { ProgressView().controlSize(.small) }
-            if !matches.isEmpty {
-                Label("Continue only if you ran this Git command.", systemImage: "exclamationmark.shield")
-                    .font(.system(size: 12)).foregroundStyle(Ink.amber).fixedSize(horizontal: false, vertical: true)
+            if !matches.isEmpty && finish != nil {
+                Label("Continuez uniquement si vous avez lancé cette commande Git.", systemImage: "exclamationmark.shield")
+                    .font(.system(size: 12)).foregroundStyle(Color.orange).fixedSize(horizontal: false, vertical: true)
             }
             if let item, !item.expired, let request, store.activity[item.id]?.rejected.contains(request.target.repo) == true {
-                Button("Retry saved token") { close(true) }.buttonStyle(.plain).foregroundStyle(Ink.mint)
+                Button("Réessayer ce jeton") { close(true) }.buttonStyle(.plain).foregroundStyle(Palette.adaptiveMint)
+            }
+            if item == nil && request == nil {
+                Button("Importer du trousseau…") { reviewingImport = true }.buttonStyle(.link)
             }
             Spacer(minLength: 0)
-            Button("Cancel") { close(false) }.buttonStyle(ActionStyle()).keyboardShortcut(.cancelAction)
+            Button("Annuler") { close(false) }.keyboardShortcut(.cancelAction)
             if matches.isEmpty {
-                Button(request == nil ? "Save to Keychain" : isFirstVisit ? "Trust & continue" : "Continue", action: submit)
-                    .buttonStyle(ActionStyle(primary: true)).keyboardShortcut(.defaultAction)
+                Button(finish == nil ? "Enregistrer" : isFirstVisit ? "Autoriser et continuer" : "Continuer", action: submit)
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     .disabled(selected == nil && token.isEmpty)
             } else {
-                Button("Import & continue", action: submit)
-                    .buttonStyle(ActionStyle(primary: true)).disabled(importing == nil)
+                Button(finish == nil ? "Importer le jeton" : "Importer et continuer", action: submit)
+                    .buttonStyle(.borderedProminent).disabled(importing == nil)
             }
         }
     }
 
     @ViewBuilder private var accessFields: some View {
         if !reusable.isEmpty {
-            Picker("Token", selection: Binding(get: { selected?.id }, set: { id in
+            Picker("Jeton", selection: Binding(get: { selected?.id }, set: { id in
                 selected = reusable.first { $0.id == id }
                 token = ""
             })) {
-                Text("New token").tag(UUID?.none)
+                Text("Nouveau jeton").tag(UUID?.none)
                 ForEach(reusable) { record in
-                    Text("Use \(record.account) · \(record.repositories.joined(separator: ", "))").tag(Optional(record.id))
+                    Text("\(record.displayName) · \(record.account)").tag(Optional(record.id))
                 }
             }
         }
         if let selected {
-            Text("Allow the saved token for \(selected.account) on this additional repository.")
-                .foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
+            Text("Autoriser le jeton de \(selected.account) pour ce dépôt supplémentaire.")
+                .foregroundStyle(Color.secondary).fixedSize(horizontal: false, vertical: true)
         } else {
             tokenFields
         }
     }
 
-    @ViewBuilder private var tokenFields: some View {
-        HStack {
-            Picker("Account", selection: $provider) {
-                ForEach(Provider.choices(for: scope?.host ?? ""), id: \.self) { option in
-                    Text(option.rawValue).tag(option)
+    /*
+     * Account lookup only runs on explicit validation or save.
+     */
+    private var destinationField: some View {
+        let local = store.repositories.compactMap(\.target).filter { !$0.ssh }.map(\.scope.path)
+        let known = Set(local + store.config.credentials.map(\.scope.path))
+        return Field(name: "Serveur et groupe") {
+            HStack {
+                TextField("git.example.org/equipe", text: $destination)
+                if !known.isEmpty {
+                    Menu("Choisir") {
+                        ForEach(known.sorted(), id: \.self) { path in
+                            Button(path) { destination = path }
+                        }
+                    }.fixedSize()
                 }
-            }.fixedSize()
-            Spacer()
-            if let scope, let url = provider.createURL(for: scope) {
-                Link("Create token ↗", destination: url).foregroundStyle(Ink.mint)
             }
-        }
-        if provider == .git {
-            Field(name: "Username") {
-                TextField("Git username", text: $username).disabled(request?.username != nil)
-                    .focused($focus, equals: .username).onSubmit { focus = .token }
-            }
-        }
-        Field(name: "Access token") {
-            SecureField("Paste your token", text: $token).focused($focus, equals: .token).onSubmit(submit)
         }
     }
 
-    /* A server without a group can only have explicit repository names. */
-    @ViewBuilder private var repositoryScope: some View {
-        if let scope, canShare {
-            if request != nil {
-                RepositoryScopePicker(group: scope.owner, allRepositories: $allRepositories)
+    @ViewBuilder private var tokenFields: some View {
+        if finish == nil {
+            Field(name: "Nom du jeton") {
+                TextField(scope.map { $0.owner.isEmpty ? $0.host : $0.owner } ?? "Nom facultatif", text: $nickname)
+            }
+        }
+        Field(name: "Jeton d’accès") {
+            SecureField("Collez le jeton", text: $token).focused($focus, equals: .token)
+        }
+        if let scope {
+            if provider == .git {
+                Field(name: "Identifiant Git") {
+                    TextField("Nom d’utilisateur", text: $username).disabled(request?.username != nil)
+                        .focused($focus, equals: .username).onSubmit { focus = .token }
+                }
+            } else if let verified {
+                Label("Compte · " + verified.account, systemImage: "checkmark.circle.fill").foregroundStyle(Palette.adaptiveMint)
             } else {
-                Toggle("All repositories directly under \(scope.path)", isOn: $allRepositories)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Text("Compte").foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Vérifier sur " + scope.host) { verify(scope) }
+                        .buttonStyle(.link).disabled(token.isEmpty)
+                }
             }
-        }
-        if request == nil, !allRepositories || !canShare {
-            Field(name: "Repositories") { TextField("web, api", text: $repos) }
+            HStack {
+                if let url = provider.createURL(for: scope) {
+                    Link("Créer un jeton ↗", destination: url)
+                }
+                Spacer()
+                Menu("Options du serveur") {
+                    ForEach(Provider.choices(for: scope.host), id: \.self) { choice in
+                        Button(choice == .git ? "Saisir l’identifiant" : "Vérifier via " + choice.rawValue) {
+                            provider = choice
+                        }
+                    }
+                }.menuStyle(.borderlessButton).fixedSize()
+            }.font(.callout).foregroundStyle(.secondary)
         }
     }
 
-    @ViewBuilder private var protection: some View {
-        if supportsTouchID {
-            HStack(spacing: 9) {
-                Image(systemName: "touchid").font(.system(size: 18)).foregroundStyle(Ink.muted)
-                Text("Require Touch ID")
-                Spacer()
-                Toggle("Require Touch ID", isOn: $protected).labelsHidden().toggleStyle(.switch)
-                    .controlSize(.regular).disabled(item?.biometric == true && request != nil)
+    private func verify(_ scope: Scope) {
+        guard !busy else { return }
+        busy = true
+        error = nil
+        Task {
+            defer { busy = false }
+            do {
+                let draft = Credential(scope: scope, repositories: repos, account: username, provider: provider)
+                let result = try await provider.prepare(draft, token: token)
+                guard request?.accepts(result.account) != false else { throw GateError("Ce jeton appartient à un autre compte.") }
+                verified = result
+            } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    @ViewBuilder private var repositoryScope: some View {
+        if let scope {
+            if request != nil {
+                if canShare {
+                    Toggle("Utiliser aussi pour tous les dépôts directs de \(scope.owner)", isOn: $allRepositories)
+                    if allRepositories {
+                        Text("Inclut les futurs dépôts. Les jetons spécifiques restent prioritaires.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+            } else {
+                Button { choosingRepos = true } label: {
+                    HStack {
+                        Text("Dépôts couverts")
+                        Spacer()
+                        Text(allRepositories ? "Tous les dépôts directs" : repos.isEmpty ? "Sélectionner" : repos.joined(separator: ", "))
+                            .foregroundStyle(Palette.adaptiveMint).lineLimit(1).truncationMode(.middle)
+                        Image(systemName: "chevron.right").font(.caption)
+                    }.padding(12).background(.white.opacity(0.06), in: .rect(cornerRadius: 9))
+                }.buttonStyle(.plain)
             }
-        } else {
-            Label("Login Keychain · Touch ID unavailable in this build", systemImage: "lock")
-                .foregroundStyle(Ink.muted).font(.system(size: 13))
         }
     }
 
@@ -276,30 +335,33 @@ struct TokenEditor: View {
 
     private func save() async throws {
         if let importing {
-            try importing.save(to: store, biometric: protected, allRepositories: allRepositories)
+            try importing.save(to: store, allRepositories: allRepositories)
             return
         }
         if let selected, let request {
-            try await store.extend(selected, to: request.target)
+            try await store.associate(selected, to: request.target)
             return
         }
         guard let scope, request == nil || request?.target.scope == scope else {
-            throw GateError("Enter a server and optional group, like git.example.org/team.")
+            throw GateError("Indiquez le serveur et son groupe éventuel, par exemple git.example.org/equipe.")
         }
-        let list: [String] = allRepositories && canShare ? [] : repos.components(separatedBy: ",").map { value in
-            let name = value.trimmingCharacters(in: .whitespaces)
-            return request == nil && item == nil && name.hasSuffix(".git") ? String(name.dropLast(4)) : name
+        let list = allRepositories && canShare ? [] : repos
+        guard (allRepositories && canShare || !list.isEmpty), list.allSatisfy(Scope.validName), Set(list).count == list.count else {
+            throw GateError("Sélectionnez les dépôts couverts.")
         }
-        guard list.allSatisfy(Scope.validName), Set(list).count == list.count else {
-            throw GateError("Enter distinct repository names, separated by commas.")
+        var record = Credential(scope: scope, repositories: list, account: username, provider: provider,
+                                name: nickname.trimmingCharacters(in: .whitespacesAndNewlines))
+        record.excluded = item?.excluded
+        if let verified, verified.provider == provider, verified.scope == scope {
+            record.account = verified.account
+            record.expiry = verified.expiry
+        } else {
+            record = try await provider.prepare(record, token: token)
         }
-        guard !protected || Keychain.hasAppIdentity else { throw GateError("This token requires a provisioned build.") }
-        let draft = Credential(scope: scope, repositories: list, account: username, provider: provider, biometric: protected)
-        let record = try await provider.prepare(draft, token: token)
         guard request?.accepts(record.account) != false else {
-            throw GateError("This token belongs to a different account than the Git username.")
+            throw GateError("Le compte du jeton diffère de l’identifiant demandé par Git.")
         }
-        try store.replace(item, with: record, token: token)
+        try store.replace(item, with: record, token: token, assigning: item == nil ? request?.target : nil)
         token = ""
         await ExpiryAlerts.schedule(record)
     }

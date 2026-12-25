@@ -1,6 +1,6 @@
 import SwiftUI
 
-private struct EditorSheet<Content: View>: View {
+struct EditorSheet<Content: View>: View {
     let title: String
     let action: String
     var save: () throws -> Void
@@ -12,26 +12,16 @@ private struct EditorSheet<Content: View>: View {
         VStack(alignment: .leading, spacing: 15) {
             Text(title).font(.system(size: 23, weight: .semibold)).tracking(-0.5)
             content()
-            if let error { Text(error).foregroundStyle(Ink.amber).fixedSize(horizontal: false, vertical: true) }
-            Hairline()
+            if let error { Text(error).foregroundStyle(Color.orange).fixedSize(horizontal: false, vertical: true) }
+            Divider()
             HStack(spacing: 10) {
                 Spacer()
-                Button("Cancel") { dismiss() }.buttonStyle(ActionStyle()).keyboardShortcut(.cancelAction)
+                Button("Annuler") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(action) {
                     do { try save(); dismiss() } catch { self.error = error.localizedDescription }
-                }.buttonStyle(ActionStyle(primary: true)).keyboardShortcut(.defaultAction)
+                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
         }.font(.system(size: 14)).padding(26).frame(width: 520).controlSize(.large)
-    }
-}
-
-private struct InputSurface: ViewModifier {
-    @FocusState private var active: Bool
-    func body(content: Content) -> some View {
-        content.textFieldStyle(.plain).focused($active)
-            .padding(.horizontal, 11).frame(height: 36)
-            .background(Ink.canvas, in: .rect(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(active ? Ink.mint : Ink.outline))
     }
 }
 
@@ -40,8 +30,8 @@ struct Field<Content: View>: View {
     @ViewBuilder let content: () -> Content
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
-            Text(name).font(.system(size: 13, weight: .medium)).foregroundStyle(Ink.muted)
-            content().modifier(InputSurface())
+            Text(name).font(.system(size: 13, weight: .medium)).foregroundStyle(Color.secondary)
+            content().textFieldStyle(.roundedBorder)
         }
     }
 }
@@ -56,77 +46,193 @@ struct GlobalEditor: View {
     }
 
     var body: some View {
-        EditorSheet(title: "Default identity", action: "Save identity", save: {
+        EditorSheet(title: "Identité Git globale", action: "Enregistrer", save: {
             try store.saveGlobal(author)
         }) {
-            Field(name: "Git name") { TextField("Commit author", text: $author.name) }
-            Field(name: "Git email") { TextField("dev@example.org", text: $author.email) }
-            Text("Updates user.name and user.email in your global Git config, even when GitGate is disconnected. Organization profiles and local settings still take precedence.")
-                .fixedSize(horizontal: false, vertical: true).foregroundStyle(Ink.muted)
+            Field(name: "Nom Git") { TextField("Nom complet", text: $author.name) }
+            Field(name: "E-mail Git") { TextField("dev@example.org", text: $author.email) }
+            Text("Cette identité s’applique aux dépôts sans identité spécifique.")
+                .fixedSize(horizontal: false, vertical: true).foregroundStyle(Color.secondary)
         }
     }
 }
 
-struct IdentityEditor: View {
+struct AuthorEditor: View {
     let store: Store
-    let item: Identity?
-    @State private var profile: Identity
-    @State private var paths: [String]
-    @State private var confirm = false
-    @State private var error: String?
-    @Environment(\.dismiss) private var dismiss
+    let row: Repository
+    @State private var author: GitAuthor
 
-    init(store: Store, item: Identity?) {
+    @State private var inherited: Bool
+
+    init(store: Store, row: Repository) {
         self.store = store
-        self.item = item
-        _profile = State(initialValue: item ?? Identity(name: "", author: "", email: "", scopes: []))
-        let matches = Set(store.credentials.map(\.scope))
-        let suggested = !store.filter.isEmpty && matches.count == 1 ? matches.first?.path : nil
-        _paths = State(initialValue: item?.scopes.map(\.path) ?? [suggested ?? ""])
+        self.row = row
+        _inherited = State(initialValue: !row.localIdentity && !row.author.isEmpty)
+        _author = State(initialValue: GitAuthor(name: row.author, email: row.email))
     }
 
     var body: some View {
-        EditorSheet(title: item == nil ? "Add identity" : "Edit identity", action: "Save identity", save: save) {
-            Field(name: "Profile name") { TextField("Work", text: $profile.name) }
-            Field(name: "Git name") { TextField("Commit author", text: $profile.author) }
-            Field(name: "Git email") { TextField("dev@example.org", text: $profile.email) }
-            HStack {
-                Text("Match server and group").fontWeight(.medium)
-                Spacer()
-                Button { paths.append("") } label: { Image(systemName: "plus") }.help("Add organization")
+        EditorSheet(title: "Identité de commit", action: "Enregistrer", save: {
+            if !inherited || row.localIdentity {
+                try store.saveAuthor(inherited ? nil : author, for: row)
             }
-            ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(paths.indices, id: \.self) { i in
-                        HStack {
-                            TextField("git.example.org/team", text: $paths[i]).modifier(InputSurface())
-                            if paths.count > 1 {
-                                Button { paths.remove(at: i) } label: { Image(systemName: "minus") }
-                            }
-                        }
-                    }
+        }) {
+            Text(row.shortPath).foregroundStyle(Palette.muted)
+            Picker("Identité", selection: $inherited) {
+                Text("Utiliser l’identité globale").tag(true)
+                Text("Définir une identité pour ce dépôt").tag(false)
+            }.pickerStyle(.radioGroup).labelsHidden()
+            if inherited {
+                TitleRow(name: store.global.name.isEmpty ? "Identité globale non définie" : store.global.name,
+                         subtitle: store.global.email)
+            } else {
+                Field(name: "Nom") { TextField("Nom complet", text: $author.name) }
+                Field(name: "E-mail") { TextField("dev@example.org", text: $author.email) }
+            }
+            Text("Ce choix s’applique aussi aux arbres de travail du dépôt.").foregroundStyle(.secondary)
+        }
+    }
+}
+
+extension ProjectStyle {
+    static let colors: [String: Color] = ["lilac": Palette.lilac, "sky": Palette.sky, "mint": Palette.mint,
+                                          "apricot": Palette.apricot, "rose": .pink, "gray": Palette.muted]
+    var color: Color { Self.colors[tint] ?? Palette.lilac }
+}
+
+/*
+ * Project configuration
+ */
+struct ProjectEditor: View {
+    let store: Store
+    let row: Repository
+    let adding: Bool
+    @State private var style: ProjectStyle
+    @State private var setupError: String?
+    @State private var name: String
+
+    init(store: Store, row: Repository, adding: Bool = false) {
+        self.store = store
+        self.row = row
+        self.adding = adding
+        let current = store.style(for: row)
+        _style = State(initialValue: current)
+        _name = State(initialValue: current.name ?? row.title)
+    }
+
+    var body: some View {
+        EditorSheet(title: adding ? "Ajouter un projet" : "Modifier le projet",
+                    action: adding ? "Ajouter" : "Enregistrer", save: save) {
+            HStack(spacing: 14) {
+                Image(systemName: style.symbol).font(.title2).foregroundStyle(style.color)
+                    .frame(width: 46, height: 46).background(style.color.opacity(0.13), in: .rect(cornerRadius: 12))
+                VStack(alignment: .leading) {
+                    TextField("Nom du projet", text: $name).textFieldStyle(.roundedBorder)
+                    Text(row.shortPath).foregroundStyle(.secondary).font(.callout)
+                        .lineLimit(1).truncationMode(.middle).help(row.directory.path)
                 }
-            }.frame(height: min(CGFloat(paths.count) * 44, 136)).scrollBounceBehavior(.basedOnSize)
-            Text("Git applies this profile to matching remote URLs for future commits. Local overrides take precedence.")
-                .foregroundStyle(Ink.muted).fixedSize(horizontal: false, vertical: true)
-            if let item {
-                Button("Remove identity…", role: .destructive) { confirm = true }.buttonStyle(.plain)
-                    .foregroundStyle(.red)
-                    .confirmationDialog("Remove this profile and its automatic matches?", isPresented: $confirm,
-                                        titleVisibility: .visible) {
-                        Button("Remove", role: .destructive) {
-                            var update = store.config
-                            update.identities.removeAll { $0.id == item.id }
-                            do { try store.commit(update); dismiss() } catch { self.error = error.localizedDescription }
-                        }
-                    }
             }
-            if let error { Text(error).foregroundStyle(Ink.amber) }
+            HStack {
+                ForEach(["folder", "square.3.layers.3d", "server.rack", "cpu", "curlybraces",
+                         "terminal", "globe", "shippingbox", "iphone"], id: \.self) { symbol in
+                    Button { style.symbol = symbol } label: {
+                        Image(systemName: symbol).frame(width: 40, height: 36)
+                            .foregroundStyle(style.symbol == symbol ? style.color : Palette.muted)
+                            .background(style.symbol == symbol ? style.color.opacity(0.14) : .clear, in: .rect(cornerRadius: 9))
+                    }.buttonStyle(.plain)
+                }
+            }
+            HStack(spacing: 14) {
+                ForEach(ProjectStyle.colors.keys.sorted(), id: \.self) { tint in
+                    Button { style.tint = tint } label: {
+                        Circle().fill(ProjectStyle.colors[tint] ?? .gray).frame(width: 22, height: 22)
+                            .overlay { if style.tint == tint { Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.black) } }
+                    }.buttonStyle(.plain).accessibilityLabel(tint)
+                }
+            }
+            if adding {
+                Divider()
+                if row.initialized {
+                    Text("Ajouter et configurer").font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                    setup("Dépôt distant", value: row.target?.path ?? "À définir", editor: .remote(row))
+                    setup("Identité", value: row.author.isEmpty ? "À définir" : row.author, editor: .author(row))
+                    if let target = row.target {
+                        if !target.ssh {
+                            setup("Jeton", value: store.config.credential(for: target)?.displayName ?? "À associer",
+                                  editor: .request(target))
+                        }
+                        let protection = store.config.pushRules[target.path] == nil ? "Aucune" : store.pushActive ? "Active" : "En pause"
+                        setup("Protection des pushs", value: protection, editor: .push(row))
+                    }
+                } else {
+                    LabeledContent("Dépôt Git", value: "Non initialisé")
+                }
+                if let setupError { Text(setupError).foregroundStyle(.orange) }
+            }
         }
     }
 
+    private func setup(_ title: String, value: String, editor: Editor) -> some View {
+        Button {
+            do {
+                try save()
+                store.editor = editor
+            } catch { setupError = error.localizedDescription }
+        } label: {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(value).lineLimit(1).truncationMode(.middle).foregroundStyle(Palette.lilac)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+            }.contentShape(.rect)
+        }.buttonStyle(.plain)
+    }
+
     private func save() throws {
-        profile.scopes = try paths.map(Scope.init)
-        try store.save(profile)
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw GateError("Indiquez le nom du projet.") }
+        style.name = trimmed == row.title ? nil : trimmed
+        if adding {
+            try store.addProjects([row], style: style)
+        } else {
+            var next = store.config
+            next.styles[row.directory.path] = style
+            try store.commit(next)
+        }
+    }
+}
+
+struct RemoteEditor: View {
+    let store: Store
+    let row: Repository
+    @State private var address: String
+
+    init(store: Store, row: Repository) {
+        self.store = store
+        self.row = row
+        _address = State(initialValue: store.workspace.git.editableRemote(row) ?? "")
+    }
+
+    var body: some View {
+        EditorSheet(title: row.remote == nil ? "Ajouter un dépôt distant" : "Modifier le dépôt distant",
+                    action: "Enregistrer", save: {
+            let url = address.trimmingCharacters(in: .whitespacesAndNewlines)
+            try store.workspace.git.setRemote(url, for: row)
+            let rows = try store.reload(row)
+            guard rows.contains(where: { $0.remote == (row.remote ?? "origin") && $0.target == Destination(remote: url) })
+            else { throw GateError("Git a enregistré l’adresse mais une autre règle redirige les pushs. Vérifiez la destination.") }
+        }) {
+            Text(row.shortPath).foregroundStyle(.secondary)
+            if let target = row.target {
+                LabeledContent(row.remote ?? "origin", value: target.path)
+                Text("Les règles de push et les jetons restent liés à leur destination actuelle.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Field(name: "Adresse HTTPS ou SSH · \(row.remote ?? "origin")") {
+                TextField("https://git.example.org/equipe/projet.git", text: $address)
+            }
+            Text("Si Git définit une adresse de push distincte, seule celle-ci sera modifiée.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
     }
 }

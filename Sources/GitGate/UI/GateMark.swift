@@ -1,8 +1,17 @@
 import SwiftUI
 
-// The app, menu bar and macOS icon generator all draw this same 32-point mark.
+// Native menu template and macOS launcher artwork.
 struct GateMark: Shape {
     static let mint = Color(.sRGB, red: 132 / 255, green: 223 / 255, blue: 182 / 255)
+
+    @MainActor @ViewBuilder static var logo: some View {
+        if let image = NSImage(named: "logo-white") {
+            Image(nsImage: image).renderingMode(.template).resizable().scaledToFit().foregroundStyle(mint)
+        } else {
+            // SwiftPM previews run outside the packaged app.
+            GateMark().fill(mint, style: FillStyle(eoFill: true))
+        }
+    }
 
     func path(in rect: CGRect) -> Path {
         var path = Path()

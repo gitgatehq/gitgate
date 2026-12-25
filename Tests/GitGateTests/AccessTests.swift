@@ -8,22 +8,16 @@ import Testing
         let git = workspace.git
         let store = Store(workspace: workspace)
         let global = GitAuthor(name: "A \"Quoted\" Author", email: "private@example.org")
-        let team = Identity(name: "Team", author: "Work", email: "work@example.org",
-                            scopes: [try Scope("github.com/team")])
         _ = try git.run(["config", "--global", "init.defaultBranch", "main"])
-        try store.save(team)
-        try store.connect(true)
         try store.saveGlobal(global)
         #expect(try git.globalAuthor() == global)
         #expect(try git.run(["config", "user.email"], in: repo) == global.email + "\n")
         _ = try git.run(["remote", "add", "origin", "git@github.com:team/code.git"], in: repo)
-        #expect(try git.run(["config", "user.name"], in: repo) == "Work\n")
-        #expect(try git.run(["config", "user.email"], in: repo) == "work@example.org\n")
         _ = try git.run(["config", "--local", "user.email", "local@example.org"], in: repo)
         try store.saveGlobal(GitAuthor(name: "Second", email: "second@example.org"))
         #expect(try git.run(["config", "user.email"], in: repo) == "local@example.org\n")
-        #expect(try git.run(["config", "user.name"], in: repo) == "Work\n")
-        try store.connect(false)
+        #expect(try git.run(["config", "user.name"], in: repo) == "Second\n")
+        try store.activate([])
         #expect(try git.run(["config", "user.name"], in: repo) == "Second\n")
         #expect(try git.run(["config", "init.defaultBranch"], in: repo) == "main\n")
         #expect(try !git.isConnected(to: workspace.includeURL))
@@ -44,17 +38,16 @@ import Testing
         #expect(throws: GateError.self) { try store.saveGlobal(valid) }
         #expect(try workspace.git.globalAuthor().email == "external@example.org")
         let another = Store(workspace: workspace)
-        let profile = Identity(name: "Work", author: "Dev", email: "work@example.org", scopes: [try Scope("git.test/work")])
-        try another.save(profile)
+        try another.commit(Configuration(folders: ["/tmp"]))
         #expect(throws: GateError.self) { try store.commit(Configuration()) }
-        #expect(try workspace.load().identities == [profile])
+        #expect(try workspace.load().folders == ["/tmp"])
     }
 }
 
 @Test func groupBoundariesAndRootRepositories() throws {
     let scope = try Scope("git.example.org:8443/team/mobile")
-    let shared = Credential(scope: scope, repositories: [], account: "user+git@work.example", biometric: false)
-    let root = Credential(scope: try Scope("git.example.org"), repositories: ["solo"], account: "dev", biometric: false)
+    let shared = Credential(scope: scope, repositories: [], account: "user+git@work.example")
+    let root = Credential(scope: try Scope("git.example.org"), repositories: ["solo"], account: "dev")
     let config = Configuration(credentials: [shared, root])
     try config.validate()
     func lookup(_ remote: String) throws -> Credential? {
@@ -86,7 +79,7 @@ import Testing
     let scope = try Scope("forge.example.org/team")
     #expect(Provider.choices(for: "gitlab.com") == [.git, .gitlab])
     #expect(Provider.choices(for: "github.com") == [.git, .github])
-    let item = Credential(scope: scope, repositories: ["repo"], account: "x-token-auth", biometric: false)
+    let item = Credential(scope: scope, repositories: ["repo"], account: "x-token-auth")
     #expect(try Provider.git.request("test", host: scope.host) == nil)
     #expect(Provider.git.createURL(for: scope) == nil)
     let prepared = try await Provider.git.prepare(item, token: "test")
@@ -102,7 +95,7 @@ private func response(_ code: Int, _ headers: [String: String] = [:]) throws -> 
 }
 
 @Test func githubMetadataAndValidation() throws {
-    let draft = Credential(scope: try Scope("github.com/sample"), repositories: ["web"], account: "", provider: .github, biometric: false)
+    let draft = Credential(scope: try Scope("github.com/sample"), repositories: ["web"], account: "", provider: .github)
     let provider = Provider.suggested(for: draft.scope.host)
     let request = try #require(try provider.request("synthetic", host: draft.scope.host))
     #expect(request.url?.absoluteString == "https://api.github.com/user")
@@ -110,10 +103,9 @@ private func response(_ code: Int, _ headers: [String: String] = [:]) throws -> 
     #expect(provider.createURL(for: draft.scope)?.absoluteString.contains("target_name=sample") == true)
     #expect(throws: GateError.self) { try provider.request("invalid\nheader", host: draft.scope.host) }
     let body = Data(#"{"login":"developer"}"#.utf8)
-    let headers = ["github-authentication-token-expiration": "2099-01-02 04:00:00 +0200", "X-OAuth-Scopes": "repo, user"]
+    let headers = ["github-authentication-token-expiration": "2099-01-02 04:00:00 +0200"]
     let item = try provider.account(draft, data: body, response: response(200, headers))
     #expect(item.expiry == ISO8601DateFormatter().date(from: "2099-01-02T02:00:00Z"))
-    #expect(item.permissions == "repo, user")
     #expect(item.account == "developer")
     for code in [301, 401, 403, 429, 500] {
         let http = try response(code)
@@ -125,28 +117,27 @@ private func response(_ code: Int, _ headers: [String: String] = [:]) throws -> 
 }
 
 @Test func forgejoKeepsHostAndUnknownExpiry() throws {
-    let draft = Credential(scope: try Scope("forge.example.org:9443/team"), repositories: [], account: "", provider: .forgejo, biometric: false)
+    let draft = Credential(scope: try Scope("forge.example.org:9443/team"), repositories: [], account: "", provider: .forgejo)
     let provider = Provider.forgejo
     let request = try #require(try provider.request("placeholder", host: draft.scope.host))
     #expect(request.url?.absoluteString == "https://forge.example.org:9443/api/v1/user")
     #expect(request.value(forHTTPHeaderField: "Authorization") == "token placeholder")
     #expect(provider.createURL(for: draft.scope)?.absoluteString == "https://forge.example.org:9443/user/settings/applications")
     let item = try provider.account(draft, data: Data(#"{"login":"test"}"#.utf8), response: response(200))
-    #expect(item.expiry == nil && item.permissions == nil)
+    #expect(item.expiry == nil)
     #expect(item.account == "test")
 }
 
-@Test func gitlabAccountScopesAndExpiration() throws {
+@Test func gitlabAccountAndExpiration() throws {
     let draft = Credential(scope: try Scope("git.example.org:8443/team/mobile"), repositories: ["web"],
-                           account: "", provider: .gitlab, biometric: false)
+                           account: "", provider: .gitlab)
     #expect(Provider.suggested(for: "gitlab.com") == .gitlab)
     let request = try #require(try Provider.gitlab.request("test", host: draft.scope.host))
     #expect(request.url?.absoluteString == "https://git.example.org:8443/api/v4/user")
     var verified = try Provider.gitlab.account(draft, data: Data(#"{"username":"dev"}"#.utf8), response: response(200))
     #expect(verified.account == "dev")
-    try Provider.applyGitLabMetadata(Data(#"{"scopes":["read_repository"],"expires_at":"2099-01-02","active":true}"#.utf8), to: &verified)
+    try Provider.applyGitLabMetadata(Data(#"{"expires_at":"2099-01-02","active":true}"#.utf8), to: &verified)
     #expect(verified.expiry == ISO8601DateFormatter().date(from: "2099-01-02T00:00:00Z"))
-    #expect(verified.permissions == "read_repository")
     #expect(throws: GateError.self) {
         try Provider.applyGitLabMetadata(Data(#"{"active":false}"#.utf8), to: &verified)
     }
@@ -161,8 +152,8 @@ private func response(_ code: Int, _ headers: [String: String] = [:]) throws -> 
 
 @Test func exactScopeAndSharedToken() throws {
     let team = try Scope("github.com/team")
-    let group = Credential(scope: team, repositories: [], account: "test", biometric: false)
-    let limited = Credential(scope: team, repositories: ["web", "app"], account: "test", biometric: false)
+    let group = Credential(scope: team, repositories: [], account: "test")
+    let limited = Credential(scope: team, repositories: ["web", "app"], account: "test")
     var config = Configuration(credentials: [group, limited])
     func matching(_ name: String) throws -> Credential? {
         config.credential(for: try #require(Destination(remote: "https://github.com/team/\(name).git")))
@@ -183,11 +174,11 @@ private func response(_ code: Int, _ headers: [String: String] = [:]) throws -> 
 @Test @MainActor func cancelledAndNoninteractiveRequestsFailClosed() throws {
     try withWorkspace { workspace, _ in
         let store = Store(workspace: workspace)
-        try store.connect(true)
+        try store.activate([.https])
         var prompts = 0
         @MainActor func request(_ host: String, interactive: Bool) throws {
-            let input = try #require(AccessRequest(Data("protocol=https\nhost=\(host)\npath=team/web.git\n\n".utf8)))
-            _ = try CredentialHelper.handle("get", request: input, workspace: workspace, interactive: interactive) { _, _, _ in
+            let input = AccessRequest(target: try #require(Destination(host: host, path: "team/web.git")))
+            _ = try TransportAccess.resolve(request: input, workspace: workspace, interactive: interactive) { _, _, _ in
                 prompts += 1
                 throw GateError("Cancelled")
             }
@@ -205,36 +196,38 @@ private func response(_ code: Int, _ headers: [String: String] = [:]) throws -> 
 @MainActor func firstRequestReuseRejectRenewAndRemove() throws {
     try withWorkspace { workspace, _ in
         let store = Store(workspace: workspace)
-        try store.connect(true)
+        try store.activate([.https])
         let first = UUID().uuidString
         let second = UUID().uuidString
         var prompts = 0
         var saved: [Credential] = []
         defer { for item in saved { try? Keychain.remove(item) } }
-        @MainActor func request(_ operation: String, repo: String = "web") throws -> Data {
-            let input = try #require(AccessRequest(Data("protocol=https\nhost=github.com\npath=team/\(repo).git\n\n".utf8)))
-            return try CredentialHelper.handle(operation, request: input, workspace: workspace, interactive: true) { _, request, old in
+        @MainActor func request(_ repo: String = "web") throws -> Credential {
+            let input = AccessRequest(target: try #require(Destination(host: "github.com", path: "team/\(repo).git")))
+            return try TransportAccess.resolve(request: input, workspace: workspace, interactive: true) { _, request, old in
                 prompts += 1
-                let token = Credential(scope: request.target.scope, repositories: [], account: "test", biometric: false)
+                let token = Credential(scope: request.target.scope, repositories: [], account: "test")
                 saved.append(token)
                 try store.replace(old, with: token, token: old == nil ? first : second)
             }
         }
-        let initial = try request("get")
-        #expect(initial == Data("username=test\npassword=\(first)\n\n".utf8))
-        #expect(try request("get", repo: "api") == initial)
+        let initial = try request()
+        #expect(try Keychain.read(initial) == Data(first.utf8))
+        #expect(try request("api") == initial)
         #expect(prompts == 1)
-        _ = try request("erase")
+        try workspace.record(.accepted, for: saved.last!, repo: "web")
+        try workspace.record(.rejected, for: saved.last!, repo: "web")
         #expect(workspace.activity(saved[0].id).rejected == ["web"])
-        #expect(try request("get", repo: "api") == initial)
+        #expect(try request("api") == initial)
         #expect(prompts == 1)
-        let renewed = try request("get")
+        let renewed = try request()
         #expect(prompts == 2)
         #expect(renewed != initial)
-        #expect(try request("get", repo: "api") == renewed)
+        #expect(try request("api") == renewed)
         #expect(throws: Keychain.MissingItem.self) { try Keychain.read(saved[0]) }
-        _ = try request("erase")
-        _ = try request("store")
+        try workspace.record(.accepted, for: saved.last!, repo: "web")
+        try workspace.record(.rejected, for: saved.last!, repo: "web")
+        try workspace.record(.accepted, for: saved.last!, repo: "web")
         #expect(workspace.activity(saved[1].id).rejected.isEmpty)
         let metadata = try Data(contentsOf: workspace.configURL)
         #expect(metadata.range(of: Data(first.utf8)) == nil && metadata.range(of: Data(second.utf8)) == nil)
@@ -263,16 +256,16 @@ private func response(_ code: Int, _ headers: [String: String] = [:]) throws -> 
 @MainActor func missingSecretOffersRepairOnlyForTheRightAccount() throws {
     try withWorkspace { workspace, _ in
         let store = Store(workspace: workspace)
-        try store.connect(true)
-        let item = Credential(scope: try Scope("github.com/team"), repositories: ["web"], account: "test", biometric: false)
+        try store.activate([.https])
+        let item = Credential(scope: try Scope("github.com/team"), repositories: ["web"], account: "test")
         var config = store.config
         config.credentials = [item]
         try store.commit(config)
         var prompts = 0
         for account in ["wrong", "test"] {
-            let input = try #require(AccessRequest(Data("protocol=https\nhost=github.com\npath=team/web.git\nusername=\(account)\n\n".utf8)))
+            let input = AccessRequest(target: try #require(Destination(host: "github.com", path: "team/web.git")), username: account)
             #expect(throws: GateError.self) {
-                try CredentialHelper.handle("get", request: input, workspace: workspace, interactive: true) { _, _, previous in
+                try TransportAccess.resolve(request: input, workspace: workspace, interactive: true) { _, _, previous in
                     #expect(account == "test")
                     #expect(previous == item)
                     prompts += 1
@@ -282,4 +275,33 @@ private func response(_ code: Int, _ headers: [String: String] = [:]) throws -> 
         }
         #expect(prompts == 1)
     }
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["GITGATE_KEYCHAIN_TEST"] == "1"))
+@MainActor func switchRepositoryTokenAndRestoreInheritance() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let workspace = Workspace(directory: directory, executable: "/tmp/example", git: Git(home: directory, globalFile: directory.appending(path: "global.gitconfig")))
+    let store = Store(workspace: workspace, helper: true)
+    defer {
+        for item in store.config.credentials { try? Keychain.remove(item) }
+        try? FileManager.default.removeItem(at: directory)
+    }
+    let scope = try Scope("git.example.invalid/team")
+    let target = try #require(Destination(remote: "https://git.example.invalid/team/web"))
+    let shared = Credential(scope: scope, repositories: [], account: "team")
+    let personal = Credential(scope: scope, repositories: ["web"], account: "personal")
+    let work = Credential(scope: scope, repositories: ["api"], account: "work")
+    for item in [shared, personal, work] {
+        try store.replace(nil, with: item, token: UUID().uuidString)
+    }
+    let secret = try Keychain.read(work)
+    try await store.associate(work, to: target)
+    let assigned = try #require(workspace.load().credential(for: target))
+    #expect(try Keychain.read(assigned) == secret)
+    #expect(assigned.assigned.sorted() == ["api", "web"])
+    try await store.associate(shared, to: target)
+    #expect(try workspace.load().credential(for: target)?.id == shared.id)
+    let previous = try #require(store.config.credentials.first { $0.id == personal.id })
+    try await store.associate(previous, to: target)
+    #expect(try workspace.load().credential(for: target)?.id == personal.id)
 }

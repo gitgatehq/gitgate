@@ -3,6 +3,26 @@ import AppKit
 /* A helper installed from a mounted image would stop working on eject.
    Handle this before the desktop app starts Sparkle or touches Git settings. */
 @MainActor enum Installer {
+    private static let destination = URL(filePath: "/Applications/GitGate.app")
+    private static let personal = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Applications/GitGate.app")
+
+    private static var installations: [URL] {
+        [destination, personal].filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    static var duplicateWarning: String? {
+        let copies = installations
+        guard copies.count == 2, copies.contains(where: { $0.path == Bundle.main.bundlePath }),
+              destination.resolvingSymlinksInPath().path != personal.resolvingSymlinksInPath().path else { return nil }
+
+        return """
+        GitGate est installé dans /Applications et ~/Applications.
+        Cette copie s’exécute depuis \(Bundle.main.bundleURL.path).
+
+        Déconnectez Git dans Réglages avant de supprimer une copie. Reconnectez Git depuis la copie conservée.
+        """
+    }
+
     static func runIfNeeded() -> Bool {
         let source = Bundle.main.bundleURL
         guard source.pathExtension == "app",
@@ -21,27 +41,24 @@ import AppKit
 
     private static func offerInstall(from source: URL) async {
         let files = FileManager.default
-        let destination = URL(filePath: "/Applications/GitGate.app")
-        let personal = files.homeDirectoryForCurrentUser.appending(path: "Applications/GitGate.app")
-
         let alert = NSAlert()
         alert.icon = NSWorkspace.shared.icon(forFile: source.path)
 
-        if let existing = [destination, personal].first(where: { files.fileExists(atPath: $0.path) }) {
-            alert.messageText = "GitGate is already installed"
-            alert.informativeText = "Open your installed copy and choose GitGate → Check for Updates…"
-            alert.addButton(withTitle: "Show in Finder")
-            alert.addButton(withTitle: "Quit")
+        if let existing = installations.first {
+            alert.messageText = "GitGate est déjà installé"
+            alert.informativeText = "Ouvrez la copie installée puis choisissez GitGate → Rechercher les mises à jour…"
+            alert.addButton(withTitle: "Afficher dans le Finder")
+            alert.addButton(withTitle: "Quitter")
             if alert.runModal() == .alertFirstButtonReturn {
                 NSWorkspace.shared.activateFileViewerSelecting([existing])
             }
             return
         }
 
-        alert.messageText = "Move GitGate to Applications?"
-        alert.informativeText = "GitGate will open from Applications so Git can use it after you eject the disk image."
-        alert.addButton(withTitle: "Move to Applications")
-        alert.addButton(withTitle: "Quit")
+        alert.messageText = "Déplacer GitGate dans Applications ?"
+        alert.informativeText = "GitGate s’ouvrira depuis Applications afin que Git puisse l’utiliser après l’éjection de l’image disque."
+        alert.addButton(withTitle: "Déplacer dans Applications")
+        alert.addButton(withTitle: "Quitter")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
         do {
@@ -51,7 +68,7 @@ import AppKit
             try await NSWorkspace.shared.openApplication(at: destination, configuration: options)
         } catch {
             let failure = NSAlert(error: error)
-            failure.informativeText += "\n\nOpen Applications in Finder. If GitGate is missing, drag it there from the disk image."
+            failure.informativeText += "\n\nOuvrez Applications dans le Finder. Si GitGate est absent, faites-le glisser depuis l’image disque."
             failure.runModal()
         }
     }

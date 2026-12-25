@@ -7,9 +7,9 @@ import SwiftUI
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let store = Store(workspace: workspace, helper: true)
-        guard store.connected,
+        guard store.enabled(.https),
               store.config.credential(for: request.target) == item else {
-            throw GateError("Settings changed. Retry the Git command.")
+            throw GateError("Les réglages ont changé. Relancez la commande Git.")
         }
         let menu = NSMenu()
         let edit = NSMenu(title: "Edit")
@@ -38,12 +38,11 @@ import SwiftUI
         let window = NSWindow(contentViewController: NSHostingController(rootView: view))
         window.title = "GitGate"
         window.styleMask = [.titled]
-        window.appearance = NSAppearance(named: .darkAqua)
         window.center()
         window.makeKeyAndOrderFront(nil)
-        app.activate(ignoringOtherApps: true)
+        app.activate()
         app.run()
         window.orderOut(nil)
-        guard success else { throw GateError("Authentication cancelled.") }
+        guard success else { throw GateError("Authentification annulée.") }
     }
 }

@@ -2,7 +2,7 @@ import Sparkle
 import SwiftUI
 
 /* Only the desktop app starts Sparkle. Local builds omit the feed, and
-   --credential-helper exits before GitGateApp is constructed. */
+   --remote exits before GitGateApp is constructed. */
 @MainActor final class AppUpdates: ObservableObject {
     static let shared = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") == nil ? nil : AppUpdates()
 
@@ -28,6 +28,6 @@ struct CheckForUpdates: View {
     @ObservedObject var updates: AppUpdates
 
     var body: some View {
-        Button("Check for Updates…") { updates.check() }.disabled(!updates.canCheck)
+        Button("Rechercher les mises à jour…") { updates.check() }.disabled(!updates.canCheck)
     }
 }

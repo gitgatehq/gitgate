@@ -4,20 +4,23 @@ cd "$(dirname "$0")/.."
 # Keep local source and object paths out of the signed executable.
 swift build -c release -debug-info-format none -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 bin=$(swift build -c release --show-bin-path)
-app=dist/GitGate.app
+output="${GITGATE_OUTPUT_DIR:-dist}"
 if [[ -n "${GITGATE_PROFILE:-}${GITGATE_ENTITLEMENTS:-}" ]]; then
     : "${GITGATE_SIGNING_IDENTITY:?Set the signing identity}" "${GITGATE_PROFILE:?Set the Mac profile}" "${GITGATE_ENTITLEMENTS:?Set the entitlements}"
-    app="${GITGATE_OUTPUT_DIR:-dist/provisioned}/GitGate.app"
-elif [[ -n "${GITGATE_SIGNING_IDENTITY:-}" ]]; then
-    app=dist/development/GitGate.app
 fi
+
+# Assemble a fresh bundle so switching signing modes cannot reuse a profile.
+mkdir -p "$output"
+stage=$(mktemp -d "$output/.build.XXXXXXXX")
+trap 'rm -rf "$stage"' EXIT
+app="$stage/GitGate.app"
 icons=.build/GitGate.iconset
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks" "$icons"
 swiftc Sources/GitGate/UI/GateMark.swift scripts/icon/main.swift -o .build/gitgate-icon
 .build/gitgate-icon "$icons"
 iconutil -c icns "$icons" -o "$app/Contents/Resources/GitGate.icns"
 cp Resources/Info.plist "$app/Contents/Info.plist"
-cp LICENSE "$app/Contents/Resources/"
+cp LICENSE Resources/logo-white.png "$app/Contents/Resources/"
 install -m 755 "$bin/GitGate" "$app/Contents/MacOS/GitGate"
 
 # Only distribution builds should offer to replace themselves with a published app.
@@ -46,4 +49,8 @@ if [[ -n "${GITGATE_PROFILE:-}" ]]; then
 fi
 "${sign[@]}" "$app"
 codesign --verify --deep --strict "$app"
-echo "$app"
+destination="$output/GitGate.app"
+[[ ! -L "$destination" ]] || { echo "Refusing to overwrite a symlink" >&2; exit 1; }
+rsync -a --checksum --delete "$app/" "$destination/"
+codesign --verify --deep --strict "$destination"
+echo "$destination"

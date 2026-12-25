@@ -4,16 +4,15 @@ import Testing
 
 private func sample() throws -> Configuration {
     let scope = try Scope("github.com/team")
-    let profile = Identity(name: "Team", author: "Test \"Dev\"", email: "dev@example.org", scopes: [scope])
-    let token = Credential(scope: scope, repositories: [], account: "test", biometric: false)
-    return Configuration(credentials: [token], identities: [profile])
+    let token = Credential(scope: scope, repositories: [], account: "test")
+    return Configuration(credentials: [token])
 }
 
 private func match(_ config: Configuration, host: String = "github.com", path: String = "team/code.git",
-                   extra: String = "", scheme: String = "https") -> Credential? {
-    let request = "protocol=\(scheme)\nhost=\(host)\npath=\(path)\n\(extra)\n"
-    guard let input = AccessRequest(Data(request.utf8)), let item = config.credential(for: input.target),
-          input.accepts(item.account), !item.expired else { return nil }
+                   username: String? = nil, scheme: String = "https") -> Credential? {
+    guard scheme == "https", let target = Destination(host: host, path: path),
+          let item = config.credential(for: target),
+          AccessRequest(target: target, username: username).accepts(item.account), !item.expired else { return nil }
     return item
 }
 
@@ -23,8 +22,7 @@ private func match(_ config: Configuration, host: String = "github.com", path: S
     #expect(match(config, scheme: "http") == nil)
     #expect(match(config, host: "github.com.example.org") == nil)
     #expect(match(config, host: "github.com:9090") == nil)
-    #expect(match(config, extra: "username=other\n") == nil)
-    #expect(match(config, extra: "host=example.org\n") == nil)
+    #expect(match(config, username: "other") == nil)
     for path in ["team2/code", "team", "team/", "team/..", "team/%2F", "team/a/b"] {
         #expect(match(config, path: path) == nil)
     }
@@ -52,7 +50,7 @@ private func match(_ config: Configuration, host: String = "github.com", path: S
     #expect(Destination(remote: "https://example.org:3000/group/core.git")?.scope.host == "example.org:3000")
     #expect(throws: GateError.self) { try Scope("github.com/org\n[include]") }
     var config = try sample()
-    config.identities.append(config.identities[0])
+    config.credentials.append(config.credentials[0])
     #expect(throws: GateError.self) { try config.validate() }
 }
 
@@ -87,48 +85,21 @@ func withWorkspace(_ body: (Workspace, URL) throws -> Void) throws {
         let scan = git.scan(config)
         #expect(scan.rows.count == 1, "\(scan.rows.map(\.id))")
         let row = try #require(scan.rows.first)
-        #expect(row.author == config.identities[0].author)
+        #expect(row.email == "personal@example.org")
         #expect(row.status(config, connected: true) == .matched)
         _ = try git.run(["config", "--local", "user.email", "local@example.org"], in: repo)
-        #expect(try git.inspect(repo, config: config).first?.status(config, connected: true) == .email)
+        #expect(try git.inspect(repo).first?.status(config, connected: true) == .matched)
         _ = try git.run(["remote", "set-url", "--push", "origin", "git@example.org:other/project.git"], in: repo)
-        #expect(try git.inspect(repo, config: config).first?.target?.ssh == true)
+        #expect(try git.inspect(repo).first?.target?.ssh == true)
         try git.connect(false, to: workspace.includeURL)
         #expect(try git.run(["config", "--global", "--get-all", "include.path"]) == "other.inc\n")
-        #expect(try git.inspect(repo, config: config).first?.email == "local@example.org")
-    }
-}
-
-@Test func identityFollowsExactGroupWithOrWithoutUsername() throws {
-    try withWorkspace { workspace, repo in
-        let git = workspace.git
-        let team = try Scope("git.example.org:8443/team/mobile")
-        let profile = Identity(name: "Team", author: "Dev", email: "work@example.org", scopes: [team])
-        try workspace.save(Configuration(identities: [profile]))
-        try git.connect(true, to: workspace.includeURL)
-        func email(_ remote: String) throws -> String {
-            _ = try git.run(["config", "remote.origin.url", remote], in: repo)
-            return try git.run(["config", "user.email"], in: repo, optional: true)
-        }
-        #expect(try email("https://\(team.path)/repo.git") == "work@example.org\n")
-        #expect(try email("https://dev@\(team.path)/repo.git") == "work@example.org\n")
-        #expect(try email("https://dev@\(team.path)/child/repo.git") == "")
-        #expect(try email("https://dev@\(team.path)2/repo.git") == "")
-        #expect(try email("https://dev@git.example.org/team/mobile/repo.git") == "")
+        #expect(try git.inspect(repo).first?.email == "local@example.org")
     }
 }
 
 @Test func realHelperDispatchAndIsolation() throws {
     try withWorkspace { workspace, repo in
-        let config = Configuration()
-        let stub = """
-        #!/bin/sh
-        [ "$1" = "--credential-helper" ] && [ "$2" = "get" ] || exit 1
-        grep -qx 'path=team/subgroup/code.git' || exit 1
-        printf 'username=fixture\\npassword=synthetic\\n\\n'
-        """
-        try stub.write(toFile: workspace.executable, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: workspace.executable)
+        let config = try sample()
         let git = workspace.git
         _ = try git.run(["config", "--global", "credential.helper", "!printf 'username=other\\npassword=test\\n\\n'"])
         _ = try git.run(["config", "--global", "credential.https://git.local.helper", ""])
@@ -138,7 +109,7 @@ func withWorkspace(_ body: (Workspace, URL) throws -> Void) throws {
         try git.connect(true, to: workspace.includeURL)
         func dispatch(_ host: String, scheme: String = "https") throws -> String {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.executableURL = URL(fileURLWithPath: git.executable)
             process.arguments = ["credential", "fill"]
             process.currentDirectoryURL = repo
             process.environment = ["HOME": git.home.path, "GIT_CONFIG_GLOBAL": git.globalFile!.path,
@@ -153,9 +124,10 @@ func withWorkspace(_ body: (Workspace, URL) throws -> Void) throws {
             process.waitUntilExit()
             return String(decoding: data, as: UTF8.self)
         }
-        for host in ["gitlab.com", "github.com", "forge.example.org:8443", "git.local", "bitbucket.org"] {
-            #expect(try dispatch(host).contains("username=fixture"))
-        }
+        #expect(try dispatch("github.com").contains("username=other"))
+        #expect(try !String(contentsOf: workspace.includeURL, encoding: .utf8).contains("credential"))
+        _ = try git.run(["remote", "add", "origin", "https://github.com/team/app.git"], in: repo)
+        #expect(try git.run(["remote", "get-url", "origin"], in: repo) == "gitgate://github.com/team/app.git\n")
         #expect(try dispatch("example.org", scheme: "http").contains("username=other"))
         #expect(try dispatch("example.org", scheme: "ssh").contains("username=other"))
         try git.connect(false, to: workspace.includeURL)
@@ -166,22 +138,20 @@ func withWorkspace(_ body: (Workspace, URL) throws -> Void) throws {
 
 @Test func multipleRemotesAreVisible() throws {
     try withWorkspace { workspace, repo in
-        var config = try sample()
-        let scope = try Scope("git.example.org/work")
-        config.identities.append(Identity(name: "Work", author: "Dev", email: "work@example.org", scopes: [scope]))
+        let config = try sample()
         try workspace.save(config)
         try workspace.git.connect(true, to: workspace.includeURL)
         _ = try workspace.git.run(["remote", "add", "origin", "https://github.com/team/app.git"], in: repo)
         _ = try workspace.git.run(["remote", "add", "other", "git@git.example.org:work/app.git"], in: repo)
-        let rows = try workspace.git.inspect(repo, config: config)
+        let rows = try workspace.git.inspect(repo)
         #expect(rows.count == 2)
-        #expect(rows.allSatisfy { $0.status(config, connected: true) == .conflict })
+        #expect(Set(rows.map { $0.status(config, connected: true) }) == [.matched, .ssh])
     }
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["GITGATE_KEYCHAIN_TEST"] == "1"))
 func disposableKeychainEntry() throws {
-    let item = Credential(scope: try Scope("example.invalid/sample"), repositories: ["fixture"], account: "test", biometric: false)
+    let item = Credential(scope: try Scope("example.invalid/sample"), repositories: ["fixture"], account: "test")
     let placeholder = UUID().uuidString
     try Keychain.insert(placeholder, for: item)
     defer { try? Keychain.remove(item) }
@@ -193,51 +163,197 @@ func disposableKeychainEntry() throws {
     #expect(throws: Keychain.MissingItem.self) { try Keychain.read(item) }
 }
 
-@Test @MainActor func localEmailRequiresAnUnchangedSelection() throws {
+@Test func localAuthorIsAtomicAndRejectsStaleEdits() throws {
     try withWorkspace { workspace, repo in
-        let config = try sample()
         let git = workspace.git
-        try workspace.save(config)
-        try git.connect(true, to: workspace.includeURL)
-        _ = try git.run(["remote", "add", "origin", "https://github.com/team/fixture.git"], in: repo)
-        _ = try git.run(["config", "--local", "user.email", "old@example.org"], in: repo)
-        let store = Store(workspace: workspace)
-        let old = try #require(git.inspect(repo, config: config).first)
-        _ = try git.run(["config", "--local", "user.email", "new@example.org"], in: repo)
-        #expect(throws: GateError.self) { try store.useProfileEmail(old, profile: config.identities[0]) }
-        let current = try #require(git.inspect(repo, config: config).first)
-        #expect(current.email == "new@example.org")
-        try store.useProfileEmail(current, profile: config.identities[0])
-        #expect(try git.inspect(repo, config: config).first?.email == config.identities[0].email)
+        let before = try #require(git.inspect(repo).first)
+        let author = GitAuthor(name: "Author", email: "author@example.org")
+        try git.setAuthor(author, for: before)
+        let after = try #require(git.inspect(repo).first)
+        #expect(after.author == author.name && after.email == author.email)
+        #expect(throws: GateError.self) { try git.setAuthor(author, for: before) }
+        #expect(try git.globalAuthor() == GitAuthor())
     }
 }
 
-@Test @MainActor func organizationFilterAcrossServers() throws {
+@Test func explicitFolderAndStyleSurviveReload() throws {
+    try withWorkspace { workspace, _ in
+        let url = workspace.directory.appending(path: "notes", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let config = Configuration(folders: [url.path], styles: [url.path: ProjectStyle(symbol: "terminal", tint: "mint")])
+        try workspace.save(config)
+        #expect(try workspace.load() == config)
+        #expect(workspace.git.scan(config).rows.first?.initialized == false)
+    }
+}
+
+@Test @MainActor func removingProjectKeepsCheckoutAndPreventsRediscovery() throws {
+    try withWorkspace { workspace, repo in
+        let git = workspace.git
+        let sibling = git.home.appending(path: "sibling", directoryHint: .isDirectory)
+        _ = try git.run(["init", "-q", sibling.path])
+        _ = try git.run(["remote", "add", "origin", "https://github.com/team/app.git"], in: repo)
+        _ = try git.run(["remote", "add", "backup", "https://github.com/team/backup.git"], in: repo)
+
+        let config = Configuration(folders: [git.home.path, repo.path],
+                                   styles: [repo.path: ProjectStyle()],
+                                   pushRules: ["github.com/team/app": PushRule(mode: .ask)])
+        try workspace.save(config)
+        let store = Store(workspace: workspace, helper: true)
+        let row = try #require(git.inspect(repo).first)
+        try store.removeProject(row)
+
+        let saved = try workspace.load()
+        #expect(saved.folders == [git.home.path])
+        #expect(saved.styles[repo.path] == nil)
+        #expect(saved.pushRules == config.pushRules)
+        #expect(git.scan(saved).rows.map(\.directory.path) == [sibling.resolvingSymlinksInPath().path])
+        #expect(try git.inspect(repo).count == 2)
+    }
+}
+
+@Test @MainActor func independentIntegrations() throws {
+    try withWorkspace { workspace, repo in
+        let git = workspace.git
+        func value(_ key: String) throws -> String {
+            try git.run(["config", "--get", key], in: repo, optional: true)
+        }
+        _ = try git.run(["config", "--global", "credential.helper", "existing"])
+        _ = try git.run(["remote", "add", "origin", "git@github.com:team/code.git"], in: repo)
+        var config = try sample()
+        config.pushRules = ["github.com/team/code": PushRule(mode: .ask)]
+        config.integrations = [.push]
+        try workspace.save(config)
+        try git.connect(true, to: workspace.includeURL)
+        let store = Store(workspace: workspace)
+        #expect(store.integrations == [.push])
+        #expect(try value("hook.gitgate.event") == "pre-push\n")
+        #expect(try value("credential.https://.helper").isEmpty)
+        #expect(try value("credential.helper") == "existing\n")
+        #expect(try value("user.email").isEmpty)
+        let request = AccessRequest(target: try #require(Destination(remote: "https://github.com/team/code")))
+        #expect(throws: GateError.self) {
+            try TransportAccess.resolve(request: request, workspace: workspace, interactive: true) { _, _, _ in
+                Issue.record("Disabled HTTPS must not prompt")
+            }
+        }
+
+        try store.activate([.https])
+        #expect(try value("user.email").isEmpty)
+        #expect(try workspace.load().pushRules == config.pushRules)
+        #expect(Store(workspace: workspace).integrations == [.https])
+        try store.activate([])
+        #expect(try !git.isConnected(to: workspace.includeURL))
+        #expect(try value("credential.helper") == "existing\n")
+        try store.activate([.push])
+        #expect(try value("hook.gitgate.event") == "pre-push\n")
+        #expect(try value("credential.https://.helper").isEmpty)
+        #expect(try value("user.email").isEmpty)
+    }
+}
+
+@Test @MainActor func movedAppRequiresExplicitReconnection() throws {
     try withWorkspace { workspace, _ in
         let store = Store(workspace: workspace)
-        #expect(store.config == Configuration())
-        #expect(store.organizations.isEmpty)
-        #expect(!store.connected)
-        #expect(!FileManager.default.fileExists(atPath: workspace.configURL.path))
-
-        let initial = try sample()
-        var config = initial
-        let otherServer = try Scope("git.example.org/team")
-        config.identities[0].scopes.append(otherServer)
-        let api = Credential(scope: otherServer, repositories: ["api"], account: "dev", biometric: false)
-        let personal = Credential(scope: try Scope("git.example.org/personal"), repositories: [], account: "dev", biometric: false)
-        config.credentials += [api, personal]
-        try store.commit(config)
-
-        #expect(store.organizations == ["personal", "team"])
-        store.filter = "team"
-        #expect(store.credentials == [config.credentials[0], api])
-        #expect(store.profiles == config.identities)
-        #expect(store.knownRepositories(for: config.identities[0]).map(\.path) == ["git.example.org/team/api"])
-        store.filter = "personal"
-        #expect(store.credentials == [personal])
-        #expect(store.profiles.isEmpty)
-        try store.commit(initial)
-        #expect(store.filter.isEmpty)
+        try store.activate([.https])
+        var moved = workspace
+        moved.executable += "-new"
+        let next = Store(workspace: moved)
+        #expect(next.needsReconnect)
+        try next.reconnect()
+        #expect(!next.needsReconnect)
+        #expect(moved.rulesMatch(next.config))
+        #expect(!workspace.rulesMatch(next.config))
     }
+}
+
+/*
+ * Project setup and per-repository access changes.
+ */
+@Test func configureProjectFromEmptyFolder() throws {
+    try withWorkspace { workspace, _ in
+        let git = workspace.git
+        let folder = git.home.appending(path: "new project", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        try git.initialize(folder)
+        #expect(throws: GateError.self) { try git.initialize(folder) }
+        let local = try #require(git.inspect(folder).first)
+        #expect(local.remote == nil)
+        #expect(throws: GateError.self) { try git.setRemote("https://user:pass@example.org/team/demo", for: local) }
+        try git.setRemote("https://example.org/team/demo.git", for: local)
+        let remote = try #require(git.inspect(folder).first)
+        #expect(remote.remote == "origin")
+        #expect(remote.target?.path == "example.org/team/demo")
+        try git.setRemote("git@example.org:team/ssh.git", for: remote)
+        let ssh = try #require(git.inspect(folder).first)
+        #expect(ssh.target?.ssh == true)
+        _ = try git.run(["config", "--global", "user.name", "Global"])
+        _ = try git.run(["config", "--global", "user.email", "test@example.org"])
+        let inherited = try #require(git.inspect(folder).first)
+        try git.setAuthor(GitAuthor(name: "Author", email: "work@example.org"), for: inherited)
+        let custom = try #require(git.inspect(folder).first)
+        #expect(custom.localIdentity)
+        try git.setAuthor(nil, for: custom)
+        let restored = try #require(git.inspect(folder).first)
+        #expect(!restored.localIdentity && restored.author == "Global")
+        _ = try git.run(["commit", "--allow-empty", "-m", "Test"], in: folder)
+        _ = try git.run(["branch", "release/app"], in: folder)
+        _ = try git.run(["update-ref", "refs/remotes/origin/production", "HEAD"], in: folder)
+        let branches = try git.branches(for: restored)
+        #expect(branches.contains("release/app"))
+        #expect(branches.contains("production"))
+    }
+}
+
+@Test func assignTokenWithoutBroadeningDisplacedAccess() throws {
+    let scope = try Scope("git.example.org/team")
+    let shared = Credential(scope: scope, repositories: [], account: "shared")
+    let web = Credential(scope: scope, repositories: ["web"], account: "personal")
+    let work = Credential(scope: scope, repositories: ["web", "app"], account: "work")
+    let target = try #require(Destination(remote: "https://git.example.org/team/web.git"))
+    let api = try #require(Destination(remote: "https://git.example.org/team/api.git"))
+    var config = Configuration(credentials: [shared, web, work])
+    try config.assign(work.id, to: target)
+    try config.validate()
+    #expect(config.credential(for: target)?.id == work.id)
+    #expect(config.credentials[1].assigned.isEmpty)
+    #expect(config.credentials[1].key == web.key)
+    try config.assign(shared.id, to: target)
+    #expect(config.credential(for: target)?.id == shared.id)
+    try config.assign(web.id, to: target)
+    #expect(config.credential(for: target)?.id == web.id)
+    #expect(config.credential(for: api)?.id == shared.id)
+    #expect(throws: GateError.self) { try config.assign(web.id, to: api) }
+    try config.validate()
+}
+
+@Test func scanningSkipsExcludedCheckoutsWithoutAddingTheirParent() throws {
+    try withWorkspace { workspace, repo in
+        let config = Configuration(folders: [workspace.git.home.path], excludedProjects: [repo.path])
+        var git = workspace.git
+        git.executable = "/usr/bin/false"
+        let scan = git.scan(config)
+        #expect(scan.rows.isEmpty)
+        #expect(scan.failures == 0)
+    }
+}
+
+@Test @MainActor func activationReusesProjectsAndManualRefreshFindsChanges() async throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let git = Git(home: home, globalFile: home.appending(path: ".gitconfig"))
+    let workspace = Workspace(directory: home.appending(path: "settings"), executable: "/tmp/example", git: git)
+    let root = home.appending(path: "projects")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    try workspace.save(Configuration(integrations: [], folders: [root.path]))
+    let store = Store(workspace: workspace)
+    while store.scanning { await Task.yield() }
+    #expect(store.repositories.first?.initialized == false)
+
+    _ = try git.run(["init", "-q", root.appending(path: "repo").path])
+    store.refresh(onActivation: true)
+    #expect(!store.scanning)
+    store.refresh()
+    while store.scanning { await Task.yield() }
+    #expect(store.repositories.map(\.name) == ["repo"])
 }

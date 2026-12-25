@@ -5,10 +5,19 @@ import UserNotifications
 struct Main {
     @MainActor static func main() {
         let arguments = CommandLine.arguments
-        if arguments.dropFirst().first == "--credential-helper" {
-            if arguments.count == 3 { CredentialHelper.run(operation: arguments[2], workspace: .local) }
-            return
+        let command = arguments.dropFirst().first
+        if command == "--pre-push" { exit(PushGuard.run(arguments, workspace: .local)) }
+        if command == "--remote" {
+            do {
+                guard arguments.count == 4 else { throw GateError("Destination Git manquante.") }
+                try RemoteTransport.run(arguments[3], workspace: .local)
+                return
+            } catch {
+                FileHandle.standardError.write(Data("GitGate: \(error.localizedDescription)\n".utf8))
+                exit(1)
+            }
         }
+        if command?.hasPrefix("--") == true { exit(1) }
         if Installer.runIfNeeded() { return }
         GitGateApp.main()
     }
@@ -20,6 +29,7 @@ struct GitGateApp: App {
 
     init() {
         let state = Store()
+        if state.error == nil { state.error = Installer.duplicateWarning }
         if let center = ExpiryAlerts.center {
             ExpiryAlerts.shared.store = state
             center.delegate = ExpiryAlerts.shared
@@ -30,20 +40,20 @@ struct GitGateApp: App {
     var body: some Scene {
         Window("GitGate", id: "workspace") {
             WorkspaceView(store: store)
-                .frame(minWidth: 970, minHeight: 610)
+                .preferredColorScheme(.dark)
+                .alert("GitGate", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
+                    Button("OK") { store.error = nil }
+                } message: { Text(store.error ?? "") }
         }
-        .defaultSize(width: 1180, height: 742)
+        .defaultSize(width: 1000, height: 630)
+        .windowToolbarStyle(.unified(showsTitle: false))
         .windowResizability(.contentMinSize)
-        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(after: .appInfo) {
                 if let updates { CheckForUpdates(updates: updates) }
             }
-            CommandGroup(replacing: .appSettings) {
-                Button("Settings…") { store.editor = .settings }.keyboardShortcut(",")
-            }
             CommandGroup(replacing: .newItem) {
-                Button("Refresh") { store.refresh() }.keyboardShortcut("r")
+                Button("Actualiser") { store.refresh() }.keyboardShortcut("r")
                     .disabled(store.editor != nil)
                 Divider()
                 ForEach(Array(Tab.allCases.enumerated()), id: \.offset) { index, tab in
@@ -52,33 +62,12 @@ struct GitGateApp: App {
                 }
             }
         }
+        Settings { SettingsView(store: store).preferredColorScheme(.dark) }
         MenuBarExtra {
             QuickMenu(store: store)
         } label: {
             Image(nsImage: GateMark.menuIcon).accessibilityLabel("GitGate")
         }
-    }
-}
-
-private struct QuickMenu: View {
-    let store: Store
-    @Environment(\.openWindow) private var open
-
-    var body: some View {
-        Text(store.connected ? "GitGate · Connected" : "GitGate · Inactive")
-        ForEach(store.config.credentials.filter { ($0.expiry ?? .distantFuture).timeIntervalSinceNow < 7 * 86400 }) { item in
-            Text("\(item.label) · \(item.expired ? "Expired" : "Expires soon")")
-        }
-        Divider()
-        ForEach(Tab.allCases, id: \.self) { tab in
-            Button {
-                store.tab = tab
-                open(id: "workspace")
-                NSApp.activate(ignoringOtherApps: true)
-            } label: { Label(tab.rawValue, systemImage: tab.icon) }
-        }
-        Divider()
-        if let updates = AppUpdates.shared { CheckForUpdates(updates: updates) }
-        Button("Quit GitGate") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        .menuBarExtraStyle(.window)
     }
 }

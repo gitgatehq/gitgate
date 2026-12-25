@@ -17,7 +17,7 @@ struct Scope: Codable, Hashable, Sendable {
     init(_ value: String) throws {
         let parts = value.split(separator: "/", omittingEmptySubsequences: false)
         guard value.utf8.count <= 2048, parts.dropFirst().allSatisfy({ Self.validName(String($0)) }) else {
-            throw GateError("Enter a server and group, like git.example.org/team.")
+            throw GateError("Indiquez un serveur et un groupe, par exemple git.example.org/equipe.")
         }
         host = try Self.server(String(parts[0]))
         owner = parts.dropFirst().joined(separator: "/")
@@ -30,7 +30,7 @@ struct Scope: Codable, Hashable, Sendable {
               address[0].split(separator: ".", omittingEmptySubsequences: false)
                 .allSatisfy({ $0.wholeMatch(of: /[a-z0-9](?:[a-z0-9-]*[a-z0-9])?/) != nil }),
               address.count == 1 || (address[1].wholeMatch(of: /[1-9][0-9]*/) != nil && UInt16(address[1]) != nil) else {
-            throw GateError("Enter a valid server name and optional port.")
+            throw GateError("Indiquez un serveur valide et son port éventuel.")
         }
         return server
     }
@@ -66,6 +66,10 @@ struct Destination: Hashable, Sendable {
     }
 
     init?(remote: String) {
+        if remote.hasPrefix("gitgate://") {
+            self.init(remote: "https://" + remote.dropFirst(10))
+            return
+        }
         if remote.hasPrefix("git@") {
             let parts = remote.dropFirst(4).split(separator: ":", maxSplits: 1)
             guard parts.count == 2 else { return nil }
@@ -93,17 +97,9 @@ struct GitAuthor: Equatable, Sendable {
               !name.contains(where: { "<>".contains($0) }),
               email.wholeMatch(of: /[^@<>\s]+@[^@<>\s]+/) != nil,
               (name + email).rangeOfCharacter(from: .controlCharacters) == nil else {
-            throw GateError("Enter a Git name and email address on one line each.")
+            throw GateError("Vérifiez le nom et l’adresse e-mail de l’auteur.")
         }
     }
-}
-
-struct Identity: Identifiable, Codable, Equatable, Sendable {
-    var id = UUID()
-    var name: String
-    var author: String
-    var email: String
-    var scopes: [Scope]
 }
 
 struct Credential: Identifiable, Codable, Equatable, Sendable {
@@ -112,9 +108,13 @@ struct Credential: Identifiable, Codable, Equatable, Sendable {
     var repositories: [String]
     var account: String
     var provider: Provider = .git
-    var permissions: String?
     var expiry: Date?
-    var biometric: Bool
+    var name: String?
+    // Narrow a binding without reading or rewriting the displaced secret.
+    // An empty repository list is reserved for an entire group.
+    var excluded: Set<String>?
+    var assigned: [String] { repositories.filter { excluded?.contains($0) != true } }
+    var displayName: String { name.flatMap { $0.isEmpty ? nil : $0 } ?? label }
 
     var label: String {
         if scope.owner.isEmpty { return repositories.count == 1 ? repositories[0] : scope.host }
@@ -125,58 +125,82 @@ struct Credential: Identifiable, Codable, Equatable, Sendable {
 
     // Bind secret lookup to the original destination even if metadata is edited outside the app.
     var key: String {
-        let binding = SHA256.hash(data: Data("\(target)|\(account)|\(biometric)".utf8))
+        let binding = SHA256.hash(data: Data("\(target)|\(account)".utf8))
         return id.uuidString + "|" + Data(binding).base64EncodedString()
     }
 }
 
-struct Configuration: Codable, Equatable, Sendable {
-    var credentials: [Credential] = []
-    var identities: [Identity] = []
-    var folders: [String] = []
+enum Integration: String, Codable, CaseIterable {
+    case https, push
+}
 
-    func identity(for scope: Scope) -> Identity? {
-        identities.first { $0.scopes.contains(scope) }
-    }
+struct ProjectStyle: Codable, Equatable, Sendable {
+    var name: String?
+    var symbol = "folder"
+    var tint = "lilac"
+}
+
+struct Configuration: Codable, Equatable, Sendable {
+    var format = 2
+    var integrations: Set<Integration> = [.https, .push]
+    var credentials: [Credential] = []
+    var folders: [String] = []
+    var excludedProjects: Set<String>?
+    var styles: [String: ProjectStyle] = [:]
+    var pushRules: [String: PushRule] = [:]
+    var hasPushRules: Bool { !pushRules.isEmpty }
+
+    func includes(_ feature: Integration) -> Bool { integrations.contains(feature) }
 
     func credential(for target: Destination) -> Credential? {
         guard !target.ssh else { return nil }
         let group = credentials.filter { $0.scope == target.scope }
-        let exact = group.filter { $0.repositories.contains(target.repo) }
+        let exact = group.filter { $0.assigned.contains(target.repo) }
         let matches = exact.isEmpty ? group.filter { $0.repositories.isEmpty } : exact
         return matches.count == 1 ? matches.first : nil
     }
 
+    mutating func assign(_ id: UUID, to target: Destination) throws {
+        guard !target.ssh, let index = credentials.firstIndex(where: { $0.id == id }),
+              credentials[index].scope == target.scope, !credentials[index].expired,
+              credentials[index].repositories.isEmpty || credentials[index].repositories.contains(target.repo)
+        else { throw GateError("Jeton incompatible avec ce dépôt.") }
+        for i in credentials.indices where credentials[i].scope == target.scope {
+            if i == index {
+                credentials[i].excluded?.remove(target.repo)
+            } else if credentials[i].assigned.contains(target.repo) {
+                var excluded = credentials[i].excluded ?? []
+                excluded.insert(target.repo)
+                credentials[i].excluded = excluded
+            }
+        }
+    }
+
     func validate() throws {
-        for profile in identities {
-            try GitAuthor(name: profile.author, email: profile.email).validate()
-            guard !profile.name.isEmpty, profile.name.rangeOfCharacter(from: .controlCharacters) == nil,
-                  !profile.scopes.isEmpty else {
-                throw GateError("Enter a profile name and at least one organization.")
+        guard format == 2 else { throw GateError("Format de configuration invalide.") }
+        for (path, rule) in pushRules {
+            guard Destination(remote: "https://" + path)?.path == path, rule.isProtected else {
+                throw GateError("Règle de push invalide.")
             }
         }
         var targets = Set<String>()
         for item in credentials {
             guard Scope.validAccount(item.account), !item.scope.owner.isEmpty || !item.repositories.isEmpty,
-                  item.repositories.allSatisfy(Scope.validName) else {
-                throw GateError("Check the server, account and repository names.")
+                  item.repositories.allSatisfy(Scope.validName),
+                  item.excluded?.isSubset(of: item.repositories) != false else {
+                throw GateError("Vérifiez le serveur, le compte et les noms des dépôts.")
             }
-            for repo in item.repositories.isEmpty ? ["*"] : item.repositories {
+            for repo in item.repositories.isEmpty ? ["*"] : item.assigned {
                 guard targets.insert(item.scope.path + "/" + repo).inserted else {
-                    throw GateError("This destination already has access. Replace its token instead.")
+                    throw GateError("Un jeton est déjà associé. Pour le changer, ouvrez le projet et cliquez sur Jeton HTTPS.")
                 }
             }
         }
-        let scopes = identities.flatMap(\.scopes)
-        for scope in scopes + credentials.map(\.scope) {
-            guard try Scope(scope.path) == scope else { throw GateError("Invalid organization.") }
+        for scope in credentials.map(\.scope) {
+            guard try Scope(scope.path) == scope else { throw GateError("Groupe invalide.") }
         }
-        guard Set(scopes).count == scopes.count else {
-            throw GateError("Each host and organization can belong to only one identity.")
-        }
-        guard Set(credentials.map(\.id)).count == credentials.count,
-              Set(identities.map(\.id)).count == identities.count else {
-            throw GateError("Duplicate record.")
+        guard Set(credentials.map(\.id)).count == credentials.count else {
+            throw GateError("Jeton en double.")
         }
     }
 }

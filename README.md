@@ -2,62 +2,51 @@
   <img src="docs/gitgate.png" width="104" height="104" alt="">
 </p>
 <h1 align="center">GitGate</h1>
-<p align="center">Git credentials and commit identities for macOS</p>
+<p align="center">Git credentials, identities and push approvals for macOS</p>
 <p align="center">
-  <strong><a href="https://github.com/gitgatehq/gitgate/releases/download/v0.1.5/GitGate-0.1.5-arm64.dmg">Download for macOS</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/gitgatehq/gitgate/releases/tag/v0.1.5">Release notes</a>
-  &nbsp; · &nbsp; <a href="docs/development.md">Build from source</a>
+  <a href="docs/development.md">Build from source</a> · <a href="docs/release-notes.md">Release notes</a>
 </p>
-<p align="center"><sub>v0.1.5 &nbsp; · &nbsp; Apple silicon &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Git 2.36+</sub></p>
+<p align="center"><sub>Apple silicon &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Git 2.54+</sub></p>
 
-![GitGate showing repository access, token expiry dates and Touch ID](docs/access.png)
-
-Keep using `git clone`, `git pull` and `git push`. When Git needs a token for a private HTTPS repository, GitGate can save it in Keychain and reuse it for the repositories you choose. Set a separate commit name and email for work, personal projects or each organization.
+GitGate is free and open source. All features work without a GitGate account.
 
 ## Install
 
-1. Open the [signed and notarized disk image](https://github.com/gitgatehq/gitgate/releases/download/v0.1.5/GitGate-0.1.5-arm64.dmg) and drag **GitGate** to **Applications**.
-2. Open GitGate from Applications and eject the disk image. If you open GitGate directly from the image, choose **Move to Applications**.
-3. Select **Enable GitGate**. GitGate takes over HTTPS authentication for all servers until you disconnect. SSH authentication stays unchanged.
-4. Clone or pull a private repository over HTTPS. Check the server and repository in the prompt, then enter a token or [import one from Keychain](docs/import.png).
+Build a [provisioned app](docs/development.md#signing-and-touch-id) and move GitGate.app to Applications before opening it. Keep it there so Git can find the executable.
 
-You can quit GitGate after setup. Git starts the helper when it needs credentials.
+In **Réglages → Général**, enable HTTPS. Git needs `~/.local/bin` on its PATH to find `git-remote-gitgate`. Add a dedicated access token in **Jetons** and choose which repositories it covers.
 
-## Updates
+Use ordinary HTTPS remotes such as `https://github.com/team/project.git` without embedded credentials. GitGate installs URL rewrites for configured groups and repositories. Check `git remote get-url --push origin` in the checkout. A managed URL starts with `gitgate://`. The stored remote stays unchanged. You can quit the app and continue using `git clone`, `git fetch`, `git pull` and `git push`.
 
-Choose **GitGate → Check for Updates…** or enable automatic checks in **Settings**. You decide when to install. Only the desktop app checks for updates. Git commands never trigger a check.
+Choose **Projets → + Projet**. GitGate scans the selected folder locally. Select repositories from a larger folder or give a single project a name, icon and color. The project shows its Git destination, commit identity, HTTPS token or SSH status, and push protection. A folder without Git offers **Initialiser Git**. A local repository offers **Ajouter un dépôt distant**.
 
-Upgrading from v0.1.3 or earlier? Quit GitGate and replace the app in its current folder once using the DMG. This keeps the path Git uses for authentication.
+The sidebar groups projects by organization by default. Click the stack icon beside search to switch between grouped and flat views. Click an organization to expand or collapse it. GitGate remembers the layout and collapsed groups. Searching temporarily expands matching groups.
+
+**Modifier** changes the project’s appearance. The **…** menu opens Finder, opens the remote website or removes the project from the list. Removing a project keeps its files, Git settings, tokens and push rules. Add the folder again to restore its listing.
+
+**Réglages → Général** controls HTTPS authentication and push approval independently. Enabling HTTPS routes matching URLs through the GitGate transport. SSH users can enable push approval alone. If Git points to another installation, reconnect explicitly from the intended copy. Set a default author in **Identité Git globale**. The project’s **Identité de commit** row sets a local override or restores inheritance.
 
 ## Choose where a token works
 
-**This repository only** is the default. You can also share a token with current and future repositories directly under one group. For example, `git.example.org/team` covers `team/web` and `team/api`. It excludes `team/mobile/ios` and other servers or ports. A repository-specific token takes precedence. The server still decides which operations the token permits.
+Use **Jetons → + Jeton** to enter a server and group, select a known destination or import from Keychain. Account verification runs on validation or save for recognized providers. Use **Options du serveur** to enter a username directly or select the API for a private server. GitGate copies selected access tokens and keeps the original Keychain entries. Expiry is unknown when unavailable.
 
-**Access** shows saved accounts, recent requests and known expiry dates. Expand a row to see repositories, replace a token or remove it. GitGate can remind you before a known expiry.
+Select **Jeton HTTPS** in a project to associate a compatible token or create one. Sharing with a group covers current and future repositories directly under that group. For example, `git.example.org/team` covers `team/web` and `team/api`. It excludes `team/mobile/ios` and other servers or ports. A repository-specific token takes precedence. Selecting the group default restores inheritance. The server decides which operations a token permits.
 
-**Manual** works with HTTPS Git servers that accept a username and token. Optional GitHub, GitLab and Forgejo / Gitea lookups can fill in the username. Expiry stays **Unknown** if the server doesn't provide it.
+Choose **Jetons** to see the account, expiration and covered repositories. **Modifier** edits the name or coverage in its section. The **…** menu replaces or deletes the token. Deleting a token removes the local GitGate entry. Revoke the token separately on the server.
 
-<details>
-<summary>Switching from Git Credential Manager</summary>
+## Touch ID and push approval
 
-On the next matching HTTPS request, GitGate can offer to copy a personal access token from the default macOS Keychain store. The original stays in place. Imported tokens show **Unknown** expiry because importing skips the provider lookup. GitGate cannot renew browser sign-ins. For those accounts, choose **Use another token**.
+GitGate stores credentials in the macOS data protection Keychain. Its signed transport authenticates Smart HTTP requests without passing tokens to Git or answering credential queries. Reads and allowed pushes need no biometric prompt. A protected push requests Touch ID once for the full set of updates to that remote. Every new push requires a fresh decision. GitGate compares the current rules with a separate Keychain record and rejects writes on mismatch. Changing protected rules requires Touch ID.
 
-<p align="center"><img src="docs/import.png" width="480" alt="Review the account, repository scope and Touch ID setting before importing a token"></p>
-</details>
+Open a project and choose **Protection des pushs → Modifier**. Set a default for branches and tags. **Ajouter une branche** searches local and remote-tracking branches and accepts an exact branch name. For example, allow ordinary pushes, confirm pushes to `development` and require Touch ID for `production`. Activate protection when prompted. The strongest requirement covers all updates in one push.
 
-## Set your commit identity
+GitGate checks managed HTTPS writes immediately before sending them, even if a client skips hooks. SSH and other unmanaged URLs use a local pre-push hook that clients can skip. Imported originals, previously issued credentials and independent SSH keys can still grant direct access. Enforce branch protection on your server and restrict all agent credentials there.
 
-In **Identities**, edit your default Git name and email or assign a profile to a group on one or more servers. Profiles match HTTPS and SSH remotes. A local repository override can take priority over a group profile. Existing commits stay unchanged.
+The transport supports Smart HTTP, branch and tag updates, and buffers each pack request in memory (256 MiB maximum). It rejects redirects, signed push certificates and unsupported ref namespaces. Use the canonical server and repository URL. Git LFS and clients that implement their own transport need separate configuration.
 
-![A work identity applied to repositories on two Git servers](docs/identities.png)
+## Updates and removal
 
-## Touch ID and local access
-
-Local programs can request tokens through Git. **Require Touch ID** protects token retrieval. It cannot verify the intended Git operation or prevent reuse once Git receives the token. On a compatible Mac with an enrolled fingerprint, use **Settings → Test Touch ID** before enabling it for new tokens.
-
-## Disconnect or uninstall
-
-Choose **Settings → Disconnect** before moving or deleting GitGate. This removes its global Git include. Saved tokens and explicit author edits remain. To delete a saved token, remove it in **Access**. Revoke it separately on the Git server.
+Distribution builds offer updates in **Réglages → À propos**. Choose **Réglages → Général → Tout déconnecter** before moving or deleting GitGate. This removes its global Git include and pauses approvals. Saved tokens, rules and explicit author edits remain.
 
 ## Help and security
 

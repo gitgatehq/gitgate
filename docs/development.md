@@ -1,19 +1,19 @@
 # Developing GitGate
 
-Git invokes the same executable with `--credential-helper` for HTTPS requests. The helper exits before the desktop app starts [Sparkle](https://sparkle-project.org/), the only external dependency. Local builds omit the update feed.
+Git invokes the same executable with `--remote` for managed HTTPS requests and `--pre-push` for other destinations. The helper exits before the desktop app starts [Sparkle](https://sparkle-project.org/), the only external dependency. Local builds omit the update feed.
 
 | Directory | Responsibility |
 | --- | --- |
 | [App](../Sources/GitGate/App) | Entry point, shared state, models and reminders |
-| [Git](../Sources/GitGate/Git) | Credential protocol, Git configuration and repository inspection |
+| [Git](../Sources/GitGate/Git) | Smart HTTP transport, push policy, Git configuration and repository inspection |
 | [Security](../Sources/GitGate/Security) | Keychain, import and optional account lookups |
 | [UI](../Sources/GitGate/UI) | SwiftUI views and the Git authentication window |
-| [Tests](../Tests/GitGateTests) | Git integration, access rules, Keychain fixtures and preview rendering |
+| [Tests](../Tests/GitGateTests) | Git integration, access rules, Keychain fixtures and local author edits |
 | [Resources](../Resources) and [scripts](../scripts) | App metadata, icon generation, packaging and signing |
 
 ## Build and test
 
-Run these commands from the repository root on macOS with Swift 6 and the macOS SDK.
+Run these commands from the repository root on macOS with Swift 6, Git 2.54 or later and the macOS SDK.
 
 ```sh
 make build
@@ -21,17 +21,19 @@ swift test
 open dist/GitGate.app
 ```
 
-For the complete local suite, run the following in a logged-in macOS session. Git tests use temporary homes. Keychain tests create disposable entries. SwiftUI previews use a temporary Git home with fictional accounts. The README screenshots come from `dist/Previews/{Access,Identities,Import}.png`.
+For the complete local suite, run the following in a logged-in macOS session. Git tests use temporary homes. Keychain tests create disposable entries.
 
-```sh
-GITGATE_KEYCHAIN_TEST=1 GITGATE_PREVIEWS=1 swift test --no-parallel
-```
+~~~sh
+GITGATE_KEYCHAIN_TEST=1 swift test --no-parallel
+~~~
 
 ## Signing and Touch ID
 
-`make build` writes an ad hoc app to `dist/GitGate.app`. Export `GITGATE_SIGNING_IDENTITY` for a signed build in `dist/development/`. Also export `GITGATE_PROFILE` and `GITGATE_ENTITLEMENTS` for a provisioned build in `dist/provisioned/`. The bundle ID comes from the application identifier in your entitlements.
+`make build` replaces `dist/GitGate.app` with a fresh bundle. Set `GITGATE_OUTPUT_DIR` to change the output directory. The default signature is ad hoc. For a provisioned build, export `GITGATE_SIGNING_IDENTITY`, `GITGATE_PROFILE` and `GITGATE_ENTITLEMENTS`. The bundle ID comes from the application identifier in your entitlements.
 
-On a Mac with Touch ID, **Settings → Test Touch ID** exercises a temporary protected Keychain item. **Touch ID for new tokens** changes the default. Replace an existing token with **Require Touch ID** enabled to protect it.
+The HTTPS transport requires a signed build with an Apple provisioning profile. **Settings → Security → Test Touch ID** tests the biometric policy. The test suite uses disposable Keychain entries and isolated Git homes. The local pack exchange test replaces network I/O with bare Git processes and injects the approval callback.
+
+Git finds `git-remote-gitgate` in `~/.local/bin`. The signed process asks Git to prepare a pack using stateless RPC, checks the final destination refs and object IDs, and sends the reviewed request itself. The Git subprocess never receives the authentication header.
 
 ## Releases
 
@@ -54,12 +56,13 @@ For a separate distribution, run `swift package resolve` and then `.build/artifa
 
 To test an upgrade, open a separate copy of an earlier Sparkle-enabled release, select **Check for Updates…**, install and verify the new version after relaunch.
 
-The menu bar, app and disk image share the [same mark](../Sources/GitGate/UI/GateMark.swift). After changing it, run `make build` and copy `.build/GitGate.iconset/icon_256x256.png` to `docs/gitgate.png` for the README.
+The dark interface uses [the white logo](../Resources/logo-white.png). The menu bar template and launcher use the [native mark](../Sources/GitGate/UI/GateMark.swift). After changing the launcher, run `make build` and copy `.build/GitGate.iconset/icon_256x256.png` to `docs/gitgate.png` for the README.
 
 ## Troubleshooting
 
-- **Git never prompts.** Check that the remote uses HTTPS, that the app is still at its original path and that the client uses the system Git configuration. Noninteractive jobs cannot open the editor or retrieve Touch ID protected tokens.
-- **Wrong author.** In the checkout, run `git config --show-origin --get user.email`. A local override can take priority over a group profile.
+- **Git never prompts.** Check that the remote uses HTTPS, that the app is still at its original path and that the client uses the system Git configuration. Check that `command -v git-remote-gitgate` resolves the launcher and that the push URL uses `gitgate://`. Noninteractive jobs cannot open the token editor.
+- **Wrong author.** In the checkout, run `git config --show-origin --get user.email`. A local override can take priority over the global default.
+- **Push approval missing.** Compare `git --version` with **Settings → General**. Use Git 2.54 or later in the client doing the push. With Push approval enabled in Settings → General and at least one saved rule, `git hook list pre-push` should include `gitgate`. The first rule registers the hook in GitGate’s managed include. Deleting the last rule removes it.
 - **App already removed.** Remove only GitGate’s include with the command below. Local metadata and generated rules remain in `~/Library/Application Support/GitGate/`.
 
 ```sh

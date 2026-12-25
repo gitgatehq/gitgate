@@ -17,11 +17,11 @@ final class ExpiryAlerts: NSObject, UNUserNotificationCenterDelegate {
     }
 
     static func schedule(_ item: Credential) async {
-        guard let expiry = item.expiry, let delay = interval(until: expiry), let center else { return }
+        guard !UserDefaults.standard.bool(forKey: "disableExpiryAlerts"), let expiry = item.expiry, let delay = interval(until: expiry), let center else { return }
         guard (try? await center.requestAuthorization(options: .alert)) == true else { return }
         let content = UNMutableNotificationContent()
-        content.title = "GitGate · Token expiring"
-        content.body = "\(item.target) expires \(expiry.formatted()). Open to replace this token."
+        content.title = "GitGate · Expiration du jeton"
+        content.body = "Le jeton \(item.displayName) expire le \(expiry.formatted()). Ouvrez GitGate pour le remplacer."
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)
         try? await center.add(UNNotificationRequest(identifier: item.id.uuidString, content: content, trigger: trigger))
     }
@@ -42,7 +42,7 @@ final class ExpiryAlerts: NSObject, UNUserNotificationCenterDelegate {
             guard let store = ExpiryAlerts.shared.store, store.editor == nil else { return }
             store.refresh()
             if let item = store.config.credentials.first(where: { $0.id.uuidString == id }) {
-                store.tab = .access
+                store.tab = .tokens
                 store.editor = .token(item)
             }
         }
