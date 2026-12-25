@@ -18,8 +18,6 @@ GitGate is free and open source. All features work without a GitGate account.
 2. Drag **GitGate** to **Applications**. If you open GitGate directly from the disk image, choose **Déplacer dans Applications**.
 3. Launch GitGate from Applications and eject the disk image. Keep the app in place so Git can find it.
 
-**Upgrading from 0.1.5 or earlier?** Disconnect Git in the old app before replacing it. This release uses a new workspace and Keychain vault. Add your projects again and configure dedicated tokens before your first HTTPS operation. Previous tokens are not migrated or revoked.
-
 ## Set up GitGate
 
 In **Réglages → Général**, enable HTTPS. Git needs `~/.local/bin` on its PATH to find `git-remote-gitgate`. Connect a browser account or add a personal token in **Comptes**.
