@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var error: String?
     @State private var orphan: Destination?
     @State private var pending: Set<Integration>?
+    @State private var editingServers = false
     @State private var editingGlobal = false
     @State private var testing = false
     @State private var verified = false
@@ -20,6 +21,7 @@ struct SettingsView: View {
                 Section {
                     IntegrationChoices(store: store, selected: store.integrations, change: select)
                 }
+                Button("Connexion par navigateur…") { editingServers = true }
                 Button("Identité Git globale…") { editingGlobal = true }
                 if !store.gitReady {
                     Text("Installez Git 2.54 ou ultérieur et rouvrez GitGate.").foregroundStyle(.orange)
@@ -54,6 +56,7 @@ struct SettingsView: View {
         .sheet(isPresented: Binding(get: { orphan != nil }, set: { if !$0 { orphan = nil } })) {
             if let orphan { PushRuleEditor(store: store, target: orphan) }
         }
+        .sheet(isPresented: $editingServers) { OAuthSettings(store: store) }
         .sheet(isPresented: $editingGlobal) { GlobalEditor(store: store) }
         .confirmationDialog("Suspendre la protection des pushs pour tous les dépôts de ce Mac ?", isPresented: Binding(
             get: { pending != nil }, set: { if !$0 { pending = nil } }

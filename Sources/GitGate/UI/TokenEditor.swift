@@ -22,6 +22,9 @@ struct TokenEditor: View {
     @State private var importing: KeychainImport?
     @State private var error: String?
     @State private var busy = false
+    @State private var manual = false
+    @State private var connecting = false
+    @State private var settings = false
     private enum Input { case username, token }
     @FocusState private var focus: Input?
 
@@ -63,9 +66,15 @@ struct TokenEditor: View {
         return request.reusable(in: store.config)
     }
 
+    private var client: OAuthClient? {
+        guard let scope else { return nil }
+        return store.config.clients[scope.host] ?? item?.oauth
+    }
+
     private var title: String {
+        if let client, !manual, selected == nil { return "Connexion à " + client.name }
         if !matches.isEmpty { return "Importer du trousseau" }
-        if request == nil || finish == nil { return item == nil ? "Ajouter un jeton" : "Remplacer le jeton" }
+        if request == nil || finish == nil { return item == nil ? "Ajouter un compte" : "Remplacer l’accès" }
         return item == nil ? "Authentification requise" : "Vérifier l’accès"
     }
 
@@ -74,36 +83,74 @@ struct TokenEditor: View {
             header
             if let item, let request {
                 let rejected = store.activity[item.id]?.rejected.contains(request.target.repo) == true
-                Text(item.expired ? "Ce jeton a expiré. Remplacez-le pour \(item.target)." :
+                Text(item.oauth != nil ? "Reconnectez le compte de \(item.account) pour \(item.target)." : item.expired ? "Ce jeton a expiré. Remplacez-le pour \(item.target)." :
                         rejected ? "Git a refusé cet accès. Vérifiez les permissions ou remplacez le jeton pour \(item.target)." :
                         "Jeton absent du trousseau. Remplacez-le pour \(item.target).")
                     .foregroundStyle(Color.orange).fixedSize(horizontal: false, vertical: true)
             }
-            if matches.isEmpty, isFirstVisit, finish != nil, let request {
+            if isFirstVisit, finish != nil, let request {
                 Text("Première connexion à \(request.target.scope.host). Vérifiez l’adresse du serveur avant de continuer.")
                     .foregroundStyle(Color.orange).fixedSize(horizontal: false, vertical: true)
             }
-            if request == nil && item == nil { destinationField }
-            if matches.isEmpty {
-                accessFields
+            if request == nil && item == nil {
+                destinationField.disabled(connecting)
+                if destination.isEmpty {
+                    HStack {
+                        ForEach(OAuthClient.bundled.keys.sorted(), id: \.self) { host in
+                            Button(Provider.suggested(for: host).rawValue) { destination = host }
+                        }
+                    }.buttonStyle(.link)
+                }
+            }
+            if matches.isEmpty { accountPicker.disabled(connecting) }
+            if selected == nil && item == nil {
+                if let scope, scope.owner.isEmpty, OAuthClient.bundled[scope.host] != nil {
+                    Text("Ajoutez /organisation ou /utilisateur après le serveur.").font(.callout).foregroundStyle(.secondary)
+                } else {
+                    repositoryScope.disabled(connecting)
+                }
+            }
+            if let client, let scope, !manual, selected == nil {
+                BrowserLogin(client: client, scope: scope, complete: { account, session in
+                    let list = try selection(scope)
+                    var record = Credential(scope: scope, repositories: list, account: account,
+                                            provider: client.provider, oauth: client, name: item?.name)
+                    record.excluded = item?.excluded
+                    try store.saveAccess(record, secret: session.encoded(), replacing: item, request: request)
+                    close(true)
+                }, busy: $connecting, error: $error)
+                .disabled(!connecting && (try? selection(scope)) == nil)
+                if !connecting {
+                    Button(matches.isEmpty ? "Utiliser un jeton personnel" : "Utiliser le trousseau ou un jeton personnel") {
+                        manual = true
+                    }.buttonStyle(.link)
+                }
+            } else if let selected {
+                Text("Utiliser le compte de \(selected.account) pour ce dépôt supplémentaire.")
+                    .foregroundStyle(.secondary)
+            } else if matches.isEmpty {
+                if scope != nil || item != nil { tokenFields }
             } else {
                 importFields
             }
-            if selected == nil && item == nil { repositoryScope }
+            if client != nil && manual && !connecting && selected == nil {
+                Button("Connexion par navigateur") { manual = false; token = ""; error = nil }.buttonStyle(.link)
+            }
             if let error { Text(error).foregroundStyle(Color.orange).fixedSize(horizontal: false, vertical: true) }
-            Divider()
-            actions
+            if !connecting { Divider(); actions }
         }
-        .disabled(busy).interactiveDismissDisabled(busy)
+        .disabled(busy).interactiveDismissDisabled(busy || connecting)
         .font(.system(size: 14)).padding(22).frame(width: 520).controlSize(.large)
         .tint(Palette.adaptiveMint).preferredColorScheme(.dark)
         .onChange(of: scope?.host) { _, host in
             token = ""
             error = nil
+            manual = false
             provider = store.provider(for: host ?? "")
         }
         .onChange(of: provider) { verified = nil; error = nil }
         .onChange(of: token) { verified = nil; error = nil }
+        .sheet(isPresented: $settings) { OAuthSettings(store: store) }
         .sheet(isPresented: $reviewingImport) { ImportReview(store: store) { dismiss() } }
         .sheet(isPresented: $choosingRepos) {
             if let scope {
@@ -128,7 +175,7 @@ struct TokenEditor: View {
 
     private var header: some View {
         HStack(spacing: 13) {
-            Image(systemName: matches.isEmpty ? "key" : "tray.and.arrow.down")
+            Image(systemName: client != nil && !manual ? "person.crop.circle" : matches.isEmpty ? "key" : "tray.and.arrow.down")
                 .font(.system(size: 21, weight: .medium)).foregroundStyle(Palette.adaptiveMint)
                 .frame(width: 44, height: 44)
                 .background(Palette.adaptiveMint.opacity(0.10), in: .rect(cornerRadius: 12))
@@ -173,46 +220,43 @@ struct TokenEditor: View {
     private var actions: some View {
         HStack(spacing: 10) {
             if busy { ProgressView().controlSize(.small) }
-            if !matches.isEmpty && finish != nil {
+            if !matches.isEmpty && finish != nil && (client == nil || manual) {
                 Label("Continuez uniquement si vous avez lancé cette commande Git.", systemImage: "exclamationmark.shield")
                     .font(.system(size: 12)).foregroundStyle(Color.orange).fixedSize(horizontal: false, vertical: true)
             }
             if let item, !item.expired, let request, store.activity[item.id]?.rejected.contains(request.target.repo) == true {
                 Button("Réessayer ce jeton") { close(true) }.buttonStyle(.plain).foregroundStyle(Palette.adaptiveMint)
             }
-            if item == nil && request == nil {
+            if item == nil && request == nil && scope == nil {
                 Button("Importer du trousseau…") { reviewingImport = true }.buttonStyle(.link)
+            }
+            if scope != nil && client == nil && finish == nil && selected == nil && matches.isEmpty {
+                Button("Configurer un serveur privé…") { settings = true }.buttonStyle(.link)
             }
             Spacer(minLength: 0)
             Button("Annuler") { close(false) }.keyboardShortcut(.cancelAction)
-            if matches.isEmpty {
+            if (client == nil || manual || selected != nil) && matches.isEmpty {
                 Button(finish == nil ? "Enregistrer" : isFirstVisit ? "Autoriser et continuer" : "Continuer", action: submit)
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                     .disabled(selected == nil && token.isEmpty)
-            } else {
+            } else if !matches.isEmpty && (client == nil || manual) {
                 Button(finish == nil ? "Importer le jeton" : "Importer et continuer", action: submit)
                     .buttonStyle(.borderedProminent).disabled(importing == nil)
             }
         }
     }
 
-    @ViewBuilder private var accessFields: some View {
+    @ViewBuilder private var accountPicker: some View {
         if !reusable.isEmpty {
-            Picker("Jeton", selection: Binding(get: { selected?.id }, set: { id in
+            Picker("Compte", selection: Binding(get: { selected?.id }, set: { id in
                 selected = reusable.first { $0.id == id }
                 token = ""
             })) {
-                Text("Nouveau jeton").tag(UUID?.none)
+                Text("Nouveau compte").tag(UUID?.none)
                 ForEach(reusable) { record in
                     Text("\(record.displayName) · \(record.account)").tag(Optional(record.id))
                 }
             }
-        }
-        if let selected {
-            Text("Autoriser le jeton de \(selected.account) pour ce dépôt supplémentaire.")
-                .foregroundStyle(Color.secondary).fixedSize(horizontal: false, vertical: true)
-        } else {
-            tokenFields
         }
     }
 
@@ -221,10 +265,10 @@ struct TokenEditor: View {
      */
     private var destinationField: some View {
         let local = store.repositories.compactMap(\.target).filter { !$0.ssh }.map(\.scope.path)
-        let known = Set(local + store.config.credentials.map(\.scope.path))
+        let known = Set(local + store.config.credentials.map(\.scope.path) + Array((store.config.oauthClients ?? [:]).keys))
         return Field(name: "Serveur et groupe") {
             HStack {
-                TextField("git.example.org/equipe", text: $destination)
+                TextField("github.com/organisation", text: $destination)
                 if !known.isEmpty {
                     Menu("Choisir") {
                         ForEach(known.sorted(), id: \.self) { path in
@@ -316,7 +360,7 @@ struct TokenEditor: View {
         }
     }
 
-    /* Both paths save through Store and let the original Git operation resume. */
+    /* Manual entry, reuse and import share the same completion path. */
     private func submit() {
         guard !busy, importing != nil || selected != nil || !token.isEmpty else { return }
         busy = true
@@ -345,10 +389,7 @@ struct TokenEditor: View {
         guard let scope, request == nil || request?.target.scope == scope else {
             throw GateError("Indiquez le serveur et son groupe éventuel, par exemple git.example.org/equipe.")
         }
-        let list = allRepositories && canShare ? [] : repos
-        guard (allRepositories && canShare || !list.isEmpty), list.allSatisfy(Scope.validName), Set(list).count == list.count else {
-            throw GateError("Sélectionnez les dépôts couverts.")
-        }
+        let list = try selection(scope)
         var record = Credential(scope: scope, repositories: list, account: username, provider: provider,
                                 name: nickname.trimmingCharacters(in: .whitespacesAndNewlines))
         record.excluded = item?.excluded
@@ -358,11 +399,17 @@ struct TokenEditor: View {
         } else {
             record = try await provider.prepare(record, token: token)
         }
-        guard request?.accepts(record.account) != false else {
-            throw GateError("Le compte du jeton diffère de l’identifiant demandé par Git.")
-        }
-        try store.replace(item, with: record, token: token, assigning: item == nil ? request?.target : nil)
+        try store.saveAccess(record, secret: token, replacing: item, request: request)
         token = ""
         await ExpiryAlerts.schedule(record)
+    }
+
+    private func selection(_ scope: Scope) throws -> [String] {
+        guard scope == self.scope else { throw GateError("La destination a changé.") }
+        let list = allRepositories && canShare ? [] : repos
+        guard (allRepositories && canShare || !list.isEmpty), list.allSatisfy(Scope.validName), Set(list).count == list.count else {
+            throw GateError("Sélectionnez les dépôts couverts.")
+        }
+        return list
     }
 }

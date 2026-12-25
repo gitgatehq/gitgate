@@ -3,7 +3,7 @@ import Security
 
 enum Keychain {
     struct MissingItem: LocalizedError {
-        var errorDescription: String? { "Jeton absent du trousseau. Remplacez-le dans Jetons." }
+        var errorDescription: String? { "Jeton absent du trousseau. Remplacez-le dans Comptes." }
     }
 
     static var hasAppIdentity: Bool {
@@ -36,7 +36,11 @@ enum Keychain {
     }
 
     static func insert(_ token: String, for credential: Credential) throws {
-        try validate(token)
+        if credential.oauth != nil {
+            try JSONDecoder().decode(OAuthSession.self, from: Data(token.utf8)).validate()
+        } else {
+            try validate(token)
+        }
         var request = query(credential.key)
         request[kSecAttrLabel as String] = "GitGate · \(credential.target)"
         request[kSecValueData as String] = Data(token.utf8)
@@ -44,6 +48,11 @@ enum Keychain {
         request[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         #endif
         try check(SecItemAdd(request as CFDictionary, nil))
+    }
+
+    static func rotate(_ session: OAuthSession, for item: Credential) throws {
+        let attributes = [kSecValueData as String: try JSONEncoder().encode(session)]
+        try check(SecItemUpdate(query(item.key) as CFDictionary, attributes as CFDictionary))
     }
 
     static func requireItem(_ item: Credential) throws {

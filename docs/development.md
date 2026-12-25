@@ -35,6 +35,20 @@ The HTTPS transport requires a signed build with an Apple provisioning profile. 
 
 Git finds `git-remote-gitgate` in `~/.local/bin`. The signed process asks Git to prepare a pack using stateless RPC, checks the final destination refs and object IDs, and sends the reviewed request itself. The Git subprocess never receives the authentication header.
 
+## Browser login
+
+GitHub.com and GitLab.com have built-in registrations. For self-hosted GitLab or Forgejo, register a public desktop client once per HTTPS host. Configure **Réglages → Général → Connexion par navigateur** with the hostname (including a nonstandard port), provider and public Client ID. The client must be hosted at the server root. The Git HTTPS integration must be active. Reconnect from the installed app if GitGate reports a stale configuration.
+
+| Service | Registration |
+| --- | --- |
+| [GitHub.com](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) | Create a GitHub App, enable Device Flow and expiring user tokens, request Contents read/write and install it for the repositories to be used. An organization may require admin approval. Use the Client ID, not the numeric App ID. |
+| [GitLab](https://docs.gitlab.com/api/oauth2/) | Create a non-confidential application with `read_user` and `write_repository`. |
+| [Forgejo](https://forgejo.org/docs/latest/user/authentication/oauth2-provider/) | Create a public OAuth2 application in the instance's user settings. OAuth may grant full account access. |
+
+For GitLab and Forgejo register the exact redirect URI `eu.quandelia.gitgate://oauth/callback`. The app uses PKCE S256. Instances must accept this custom scheme, public clients and trusted HTTPS certificates. For incompatible servers, use a personal access token or SSH.
+
+For an independent distribution, replace the public identifiers in [OAuthClient.bundled](../Sources/GitGate/Security/OAuth.swift) with those of your own registrations. Only public IDs belong in the app. No client secret, app private key or user token is required to build. Registering a host routes all matching HTTPS repository URLs through the GitGate transport. Removing a registration leaves existing accounts and their explicit coverage intact.
+
 ## Releases
 
 Install [uv](https://docs.astral.sh/uv/) and set up a Developer ID Application signing identity and a `notarytool` profile in Keychain. Use a matching provisioning profile and entitlements for your Apple team and app.

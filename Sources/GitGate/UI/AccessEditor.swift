@@ -17,12 +17,12 @@ struct RequestEditor: View {
     var body: some View {
         let current = store.config.credential(for: target)
         VStack(alignment: .leading, spacing: 16) {
-            DetailTitle(icon: "key", name: "Choisir un jeton", subtitle: target.path)
+            DetailTitle(icon: "key", name: "Choisir un compte", subtitle: target.path)
             if !store.enabled(.https) || store.needsReconnect {
                 IntegrationAction(store: store, feature: .https)
             }
             if let current, current.expired || store.activity[current.id]?.rejected.contains(target.repo) == true {
-                Text(current.expired ? "Le jeton actuel a expiré." : "Le serveur a refusé ce jeton pour ce dépôt.")
+                Text(current.expired ? "Le jeton actuel a expiré." : "Le serveur a refusé ce compte pour ce dépôt.")
                     .foregroundStyle(Palette.apricot)
             }
             if !choices.isEmpty {
@@ -43,10 +43,10 @@ struct RequestEditor: View {
                     }
                 }.frame(maxHeight: 230).scrollBounceBehavior(.basedOnSize)
             } else {
-                Text("Aucun jeton disponible pour \(target.scope.path).").foregroundStyle(.secondary)
+                Text("Aucun compte disponible pour \(target.scope.path).").foregroundStyle(.secondary)
             }
             HStack {
-                Button("Ajouter un jeton", systemImage: "plus") { matches = []; adding = true }.buttonStyle(.link)
+                Button("Ajouter un compte", systemImage: "plus") { matches = []; adding = true }.buttonStyle(.link)
                 if current == nil && store.enabled(.https) && !store.needsReconnect {
                     Button("Importer du trousseau…") {
                         matches = KeychainImport.matches(for: AccessRequest(target: target), in: store.config)
@@ -56,7 +56,7 @@ struct RequestEditor: View {
                 }
                 Spacer()
                 if let current {
-                    Button("Voir le jeton") {
+                    Button("Voir le compte") {
                         store.openToken = current.id
                         store.tab = .tokens
                         dismiss()

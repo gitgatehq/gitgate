@@ -6,8 +6,8 @@
   <key>CFBundleIdentifier</key><string>eu.quandelia.gitgate</string>
   <key>CFBundleName</key><string>GitGate</string>
   <key>CFBundleIconFile</key><string>GitGate.icns</string>
-  <key>CFBundleVersion</key><string>8</string>
-  <key>CFBundleShortVersionString</key><string>0.1.6</string>
+  <key>CFBundleVersion</key><string>9</string>
+  <key>CFBundleShortVersionString</key><string>0.1.7</string>
   <key>SUFeedURL</key><string>https://github.com/gitgatehq/gitgate/releases/latest/download/appcast.xml</string>
   <key>SUPublicEDKey</key><string>WjR+Q86M7uCdFXVU807y7mr0HJi8MIJZ1hDiYl21qqA=</string>
   <key>SUVerifyUpdateBeforeExtraction</key><true/>

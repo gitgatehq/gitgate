@@ -69,20 +69,17 @@ enum Provider: String, Codable, Sendable {
             guard Scope.validAccount(item.account) else { throw GateError("Indiquez votre identifiant Git.") }
             return item
         }
-        let config = URLSessionConfiguration.ephemeral
-        config.urlCache = nil
-        config.httpCookieStorage = nil
-        config.urlCredentialStorage = nil
-        let session = URLSession(configuration: config)
+        if item.oauth != nil { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        let session = HTTP.session()
         defer { session.invalidateAndCancel() }
-        let (data, response) = try await session.data(for: request, delegate: NoRedirect())
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw GateError("Réponse inattendue du serveur.") }
         var verified = try account(item, data: data, response: http)
-        if self == .gitlab {
+        if self == .gitlab && item.oauth == nil {
             // Some GitLab tokens allow Git or account reads without access to token metadata.
             request.url = URL(string: "https://\(item.scope.host)/api/v4/personal_access_tokens/self")
             request.timeoutInterval = 5
-            if let (body, info) = try? await session.data(for: request, delegate: NoRedirect()),
+            if let (body, info) = try? await session.data(for: request),
                (info as? HTTPURLResponse)?.statusCode == 200 {
                 try Self.applyGitLabMetadata(body, to: &verified)
             }
@@ -98,7 +95,7 @@ enum Provider: String, Codable, Sendable {
         }
         var result = item
         result.account = name
-        if self == .github {
+        if self == .github && item.oauth == nil {
             if let raw = response.value(forHTTPHeaderField: "GitHub-Authentication-Token-Expiration") {
                 let formatter = DateFormatter()
                 formatter.locale = Locale(identifier: "en_US_POSIX")

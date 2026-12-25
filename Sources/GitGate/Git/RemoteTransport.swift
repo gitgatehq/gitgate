@@ -5,7 +5,6 @@ import Foundation
 @MainActor enum RemoteTransport {
     static func run(_ remote: String, workspace: Workspace) throws {
         let request = try AccessRequest(remote: remote)
-        let target = request.target
         let env = ProcessInfo.processInfo.environment
         let interactive = !["0", "false", "no", "off"].contains(env["GIT_TERMINAL_PROMPT"]?.lowercased() ?? "")
             && env["CI"] == nil && env["SSH_CONNECTION"] == nil
@@ -19,10 +18,9 @@ import Foundation
                 print("fetch\npush\noption\n")
             case "list", "list for-push":
                 push = line == "list for-push"
-                let item = try TransportAccess.resolve(request: request, workspace: workspace, interactive: interactive)
-                let server = HTTPSAccess(workspace: workspace, item: item, target: target, push: push)
-                access = server
-                advertisement = try server.discover()
+                let result = try discover(request, workspace: workspace, push: push, interactive: interactive)
+                access = result.0
+                advertisement = result.1
                 for ref in try GitPackets.refs(advertisement) { print(ref) }
                 print()
             case let line where line.hasPrefix("option "):
@@ -48,6 +46,32 @@ import Foundation
             }
             fflush(stdout)
         }
+    }
+
+    /* Anonymous discovery is read-only. Reauthentication can repeat discovery,
+       never a push or a pack upload. */
+    static func discover(_ request: AccessRequest, workspace: Workspace, push: Bool, interactive: Bool,
+                         probe: (HTTPSAccess) throws -> Data = { try $0.discover() }) throws -> (HTTPSAccess, Data) {
+        let target = request.target
+        let config = try workspace.load()
+        let current = config.credential(for: target)
+        func attempt(_ item: Credential?) throws -> (HTTPSAccess, Data) {
+            let server = HTTPSAccess(workspace: workspace, item: item, target: target, push: push)
+            return (server, try probe(server))
+        }
+        if !push, current == nil, config.clients[target.scope.host] != nil {
+            do { return try attempt(nil) }
+            catch is HTTPSAccess.AuthenticationRequired { /* Private repository. */ }
+        }
+        let item = try TransportAccess.resolve(request: request, workspace: workspace, interactive: interactive)
+        do { return try attempt(item) }
+        catch is Workspace.OAuthExpired {
+            try? workspace.record(.rejected, for: item, repo: target.repo)
+        } catch is HTTPSAccess.AuthenticationRequired {
+            guard interactive, current == item else { throw HTTPSAccess.AuthenticationRequired() }
+        }
+        guard interactive else { throw HTTPSAccess.AuthenticationRequired() }
+        return try attempt(TransportAccess.resolve(request: request, workspace: workspace, interactive: true))
     }
 
     /* send-pack and fetch-pack exchange one or more framed requests, followed

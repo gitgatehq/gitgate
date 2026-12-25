@@ -3,8 +3,8 @@ import LocalAuthentication
 import Observation
 
 enum Tab: String, CaseIterable {
-    case projects = "Projets", tokens = "Jetons"
-    var icon: String { self == .projects ? "folder" : "key" }
+    case projects = "Projets", tokens = "Comptes"
+    var icon: String { self == .projects ? "folder" : "person.crop.circle" }
 }
 
 enum Editor: Identifiable {
@@ -54,8 +54,6 @@ final class Store {
     var tab = Tab.projects
     var editor: Editor?
     var error: String?
-
-    /* Local state and read-only discovery */
 
     init(workspace: Workspace = .local, helper: Bool = false) {
         self.helper = helper
@@ -222,10 +220,27 @@ final class Store {
         selection = nil
     }
 
-    /* Keychain operations */
     /*
      * Token storage and repository assignments
      */
+    func saveAccess(_ record: Credential, secret: String, replacing previous: Credential?, request: AccessRequest?) throws {
+        guard let request else { return try replace(previous, with: record, token: secret) }
+        guard request.accepts(record.account), request.target.scope == record.scope else {
+            throw GateError("Ce compte ne correspond pas à la demande Git.")
+        }
+        // Switching accounts on a rejected repository must not replace its siblings.
+        if let previous, previous.account != record.account,
+           previous.repositories.isEmpty || previous.assigned.count > 1 {
+            var local = record
+            local.repositories = [request.target.repo]
+            local.excluded = nil
+            local.name = nil
+            try replace(nil, with: local, token: secret, assigning: request.target)
+        } else {
+            try replace(previous, with: record, token: secret, assigning: request.target)
+        }
+    }
+
     func replace(_ previous: Credential?, with credential: Credential, token: String, preserveUsage: Bool = false, assigning target: Destination? = nil) throws {
         var update = config
         if let previous, !config.credentials.contains(previous) { throw GateError("Actualisez avant de remplacer le jeton.") }

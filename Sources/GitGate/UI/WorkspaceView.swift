@@ -86,8 +86,8 @@ struct WorkspaceView: View {
         } else if let token {
             TokenDetail(token: token, store: store).id(token.id)
         } else {
-            ContentUnavailableView("Aucun jeton", systemImage: "key",
-                description: Text("Ajoutez un jeton HTTPS pour un dépôt ou une organisation."))
+            ContentUnavailableView("Aucun compte", systemImage: "person.crop.circle",
+                description: Text("Connectez un compte ou ajoutez un jeton personnel."))
         }
     }
 
@@ -123,13 +123,13 @@ struct WorkspaceView: View {
         }
         ToolbarItem(placement: .primaryAction) {
             let projects = store.tab == .projects
-            let addTitle = projects ? "Ajouter un projet" : "Ajouter un jeton"
+            let addTitle = projects ? "Ajouter un projet" : "Ajouter un compte"
             Button {
                 search = ""
                 if projects { store.chooseFolder() }
                 else { store.editor = .token(nil) }
             } label: {
-                Label(projects ? "Projet" : "Jeton", systemImage: "plus")
+                Label(projects ? "Projet" : "Compte", systemImage: "plus")
                     .labelStyle(.titleAndIcon)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.black)
@@ -146,7 +146,7 @@ struct WorkspaceView: View {
     private var searchBar: some View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted)
-            TextField(store.tab == .projects ? "Rechercher un projet" : "Rechercher un jeton", text: $search)
+            TextField(store.tab == .projects ? "Rechercher un projet" : "Rechercher un compte", text: $search)
                 .textFieldStyle(.plain)
                 .focused($searching)
                 .onExitCommand { search = "" }
@@ -253,7 +253,7 @@ struct WorkspaceView: View {
                         } else {
                             ForEach(tokens) { item in
                                 SidebarRow(title: item.displayName, subtitle: item.account + " · " + item.scope.host,
-                                           symbol: "key", tint: Palette.lilac, dot: item.expired ? Palette.apricot : nil,
+                                           symbol: item.oauth == nil ? "key" : "person.crop.circle", tint: item.oauth == nil ? Palette.lilac : Palette.mint, dot: item.expired ? Palette.apricot : nil,
                                            selected: item.id == token?.id) {
                                     store.openToken = item.id
                                 }

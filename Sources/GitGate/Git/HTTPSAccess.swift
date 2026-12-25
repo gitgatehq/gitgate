@@ -1,14 +1,17 @@
 import Foundation
-import os
 
 /* The peer, operation and path are constructed here, never supplied as a URL
    by the caller. The only write endpoint receives the exact reviewed bytes. */
 @MainActor struct HTTPSAccess {
     let workspace: Workspace
-    let item: Credential
+    let item: Credential?
     let target: Destination
     let push: Bool
     private var service: String { push ? "git-receive-pack" : "git-upload-pack" }
+
+    struct AuthenticationRequired: LocalizedError {
+        var errorDescription: String? { "Accès refusé ou dépôt introuvable. Vérifiez le compte et l’adresse du dépôt." }
+    }
 
     func discover() throws -> Data {
         var refs = try send(nil)
@@ -45,7 +48,8 @@ import os
 
     private func send(_ body: Data?, reviewed: Configuration? = nil) throws -> Data {
         let config = try workspace.load()
-        guard reviewed == nil || reviewed == config, config.includes(.https), config.credential(for: target) == item, !item.expired,
+        guard reviewed == nil || reviewed == config, config.includes(.https), config.credential(for: target) == item, item?.expired != true,
+              item != nil || (!push && config.clients[target.scope.host] != nil),
               try workspace.git.isConnected(to: workspace.includeURL),
               let url = URL(string: "https://\(target.path).git/" + (body == nil ? "info/refs?service=\(service)" : service))
         else { throw GateError("Accès HTTPS indisponible.") }
@@ -61,33 +65,26 @@ import os
             request.setValue("application/x-\(service)-request", forHTTPHeaderField: "Content-Type")
             request.httpBody = body
         }
-        var credentials = Data((item.account + ":").utf8)
-        credentials.append(try Keychain.read(item))
-        request.setValue("Basic " + credentials.base64EncodedString(), forHTTPHeaderField: "Authorization")
-        let settings = URLSessionConfiguration.ephemeral
-        settings.urlCredentialStorage = nil
-        settings.httpCookieStorage = nil
-        settings.urlCache = nil
-        let session = URLSession(configuration: settings, delegate: NoRedirect(), delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        let done = DispatchSemaphore(value: 0)
-        let result = OSAllocatedUnfairLock<(Data?, HTTPURLResponse?)>(initialState: (nil, nil))
-        session.dataTask(with: request) { data, response, _ in
-            result.withLock { $0 = (data, response as? HTTPURLResponse) }
-            done.signal()
-        }.resume()
-        done.wait()
-        let (data, response) = result.withLock { $0 }
-        guard let response else { throw GateError("Serveur Git inaccessible.") }
-        if response.statusCode == 401 {
+        if let item {
+            let username = item.oauth?.provider == .gitlab ? "oauth2" : item.oauth?.provider == .github ? "x-access-token" : item.account
+            var credentials = Data((username + ":").utf8)
+            credentials.append(try workspace.accessToken(item))
+            request.setValue("Basic " + credentials.base64EncodedString(), forHTTPHeaderField: "Authorization")
+        }
+        let (data, response) = try HTTP.send(request)
+        if body == nil, [401, 403, 404].contains(response.statusCode) {
+            if let item { try? workspace.record(.rejected, for: item, repo: target.repo) }
+            throw AuthenticationRequired()
+        }
+        if response.statusCode == 401, let item {
             try? workspace.record(.rejected, for: item, repo: target.repo)
             throw GateError("Jeton refusé. Remplacez-le dans GitGate.")
         }
         let type = body == nil ? "advertisement" : "result"
-        guard response.statusCode == 200, response.mimeType == "application/x-\(service)-\(type)", let data else {
+        guard response.statusCode == 200, response.mimeType == "application/x-\(service)-\(type)" else {
             throw GateError("Réponse Git inattendue (HTTP \(response.statusCode)).")
         }
-        try? workspace.record(.accepted, for: item, repo: target.repo)
+        if let item { try? workspace.record(.accepted, for: item, repo: target.repo) }
         return data
     }
 }

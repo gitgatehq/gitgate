@@ -1,6 +1,8 @@
 All features are free and work without a GitGate account.
 
-Projects and tokens share a two-pane window. Choose an icon and color per folder, edit the local commit author and review the repositories covered by a token.
+Projects and Accounts share a two-pane window. Choose an icon and color per folder, edit the local commit author and review the repositories covered by a token.
+
+Sign in to GitHub.com and GitLab.com from the browser. OAuth tokens are stored in the macOS Keychain and renewed when possible. Private servers can use a custom registration or a personal token.
 
 Managed HTTPS pushes now use a dedicated transport. Reconnect Git, make sure ~/.local/bin is on PATH and replace previous tokens with dedicated credentials. Imported originals remain accessible outside GitGate.
 

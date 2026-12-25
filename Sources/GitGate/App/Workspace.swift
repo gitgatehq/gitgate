@@ -108,7 +108,7 @@ struct Workspace: Sendable {
         var rules = "# Managed by GitGate\n"
         let shellPath = executable.replacingOccurrences(of: "'", with: "'\\''")
         if config.includes(.https) {
-            var prefixes = Set<String>()
+            var prefixes = Set(config.clients.keys.map { $0 + "/" })
             for item in config.credentials {
                 let base = item.scope.path + "/"
                 if item.repositories.isEmpty { prefixes.insert(base) }

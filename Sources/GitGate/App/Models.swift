@@ -108,6 +108,7 @@ struct Credential: Identifiable, Codable, Equatable, Sendable {
     var repositories: [String]
     var account: String
     var provider: Provider = .git
+    var oauth: OAuthClient?
     var expiry: Date?
     var name: String?
     // Narrow a binding without reading or rewriting the displaced secret.
@@ -125,8 +126,9 @@ struct Credential: Identifiable, Codable, Equatable, Sendable {
 
     // Bind secret lookup to the original destination even if metadata is edited outside the app.
     var key: String {
-        let binding = SHA256.hash(data: Data("\(target)|\(account)".utf8))
-        return id.uuidString + "|" + Data(binding).base64EncodedString()
+        let client = oauth.map { "|\($0.provider.rawValue)|\($0.id)" } ?? ""
+        let binding = SHA256.hash(data: Data("\(target)|\(account)\(client)".utf8))
+        return (oauth == nil ? "" : "oauth|") + id.uuidString + "|" + Data(binding).base64EncodedString()
     }
 }
 
@@ -144,6 +146,7 @@ struct Configuration: Codable, Equatable, Sendable {
     var format = 2
     var integrations: Set<Integration> = [.https, .push]
     var credentials: [Credential] = []
+    var oauthClients: [String: OAuthClient]?
     var folders: [String] = []
     var excludedProjects: Set<String>?
     var styles: [String: ProjectStyle] = [:]
@@ -183,8 +186,13 @@ struct Configuration: Codable, Equatable, Sendable {
                 throw GateError("Règle de push invalide.")
             }
         }
+        for (host, client) in clients { try client.validate(host: host) }
         var targets = Set<String>()
         for item in credentials {
+            if let client = item.oauth {
+                try client.validate(host: item.scope.host)
+                guard client.provider == item.provider else { throw GateError("Fournisseur incorrect.") }
+            }
             guard Scope.validAccount(item.account), !item.scope.owner.isEmpty || !item.repositories.isEmpty,
                   item.repositories.allSatisfy(Scope.validName),
                   item.excluded?.isSubset(of: item.repositories) != false else {
@@ -192,7 +200,7 @@ struct Configuration: Codable, Equatable, Sendable {
             }
             for repo in item.repositories.isEmpty ? ["*"] : item.assigned {
                 guard targets.insert(item.scope.path + "/" + repo).inserted else {
-                    throw GateError("Un jeton est déjà associé. Pour le changer, ouvrez le projet et cliquez sur Jeton HTTPS.")
+                    throw GateError("Un jeton est déjà associé. Pour le changer, ouvrez le projet et cliquez sur Compte HTTPS.")
                 }
             }
         }

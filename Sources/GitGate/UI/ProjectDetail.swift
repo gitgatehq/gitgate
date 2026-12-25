@@ -97,7 +97,7 @@ struct ProjectDetail: View {
             }
         } else {
             Button { store.editor = .request(target) } label: {
-                DetailRow(symbol: "key", color: Palette.lilac, title: "Jeton HTTPS") {
+                DetailRow(symbol: "key", color: Palette.lilac, title: "Compte HTTPS") {
                     if let item = store.config.credential(for: target) {
                         VStack(alignment: .trailing, spacing: 2) {
                             Text(item.displayName)
@@ -105,7 +105,7 @@ struct ProjectDetail: View {
                                 .font(.caption).foregroundStyle(Palette.muted)
                         }
                     } else {
-                        Text("Associer un jeton").foregroundStyle(Palette.lilac)
+                        Text("Associer un compte").foregroundStyle(Palette.lilac)
                     }
                     Chevron()
                 }
@@ -180,7 +180,7 @@ struct IntegrationAction: View {
             }
         } message: {
             Text(push ? "GitGate appliquera les règles de push enregistrées sur ce Mac." :
-                    "GitGate utilisera HTTPS pour les dépôts couverts par vos jetons.")
+                    "GitGate gérera les dépôts HTTPS des serveurs et comptes configurés.")
         }
         .alert("Activation impossible", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") { error = nil }

@@ -23,27 +23,33 @@ struct TokenDetail: View {
         VStack(alignment: .leading, spacing: 22) {
             HStack {
                 DetailHeading(title: token.displayName, subtitle: token.scope.path,
-                              symbol: "key", tint: Palette.lilac)
+                              symbol: token.oauth == nil ? "key" : "person.crop.circle", tint: token.oauth == nil ? Palette.lilac : Palette.mint)
                 Spacer()
                 Button("Modifier") { name = token.displayName; renaming = true }.buttonStyle(.plain).foregroundStyle(Palette.lilac)
                 Menu {
-                    Button("Remplacer…") { store.editor = .token(token) }
+                    Button(token.oauth == nil ? "Remplacer…" : "Reconnecter…") { store.editor = .token(token) }
                     Divider()
                     Button("Supprimer…", systemImage: "trash", role: .destructive) { removing = true }
                 } label: { Image(systemName: "ellipsis.circle").font(.title2) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Actions du jeton")
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Actions du compte")
             }
             DetailGroup("Informations") {
                 DetailRow(symbol: "person", color: Palette.sky, title: "Compte") { Text(token.account) }
                 separator
-                DetailRow(symbol: "calendar", color: Palette.apricot, title: "Expiration") {
-                    Text(token.expiry?.formatted(date: .abbreviated, time: .omitted) ?? "Inconnue")
-                        .foregroundStyle(token.expired ? Palette.apricot : Palette.muted)
+                DetailRow(symbol: "arrow.triangle.2.circlepath", color: Palette.lilac, title: "Connexion") {
+                    Text(token.oauth.map { $0.name + " · OAuth" } ?? "Jeton personnel")
                 }
                 separator
+                if token.oauth == nil {
+                    DetailRow(symbol: "calendar", color: Palette.apricot, title: "Expiration") {
+                        Text(token.expiry?.formatted(date: .abbreviated, time: .omitted) ?? "Inconnue")
+                            .foregroundStyle(token.expired ? Palette.apricot : Palette.muted)
+                    }
+                    separator
+                }
                 DetailRow(symbol: "lock", color: Palette.mint, title: "Stockage") {
                     if (try? Keychain.requireItem(token)) != nil { Text("Trousseau privé GitGate") }
-                    else { Button("Remplacer le jeton…") { store.editor = .token(token) } }
+                    else { Button("Reconnecter…") { store.editor = .token(token) } }
                 }
             }
             DetailGroup("Dépôts couverts", edit: { store.editor = .scope(token) }) {
@@ -74,9 +80,9 @@ struct TokenDetail: View {
                 do { try store.remove(token) } catch { store.error = error.localizedDescription }
             }
         } message: {
-            Text("GitGate retire ce jeton de sa configuration et du trousseau local. Le jeton reste valide chez le fournisseur.")
+            Text("GitGate retire cet accès du trousseau local. Pour le révoquer, utilisez les réglages du fournisseur.")
         }
-        .alert("Nom du jeton", isPresented: $renaming) {
+        .alert("Nom du compte", isPresented: $renaming) {
             TextField("Nom", text: $name)
             Button("Annuler", role: .cancel) {}
             Button("Enregistrer") {
