@@ -4,8 +4,8 @@
 <h1 align="center">GitGate</h1>
 <p align="center">Git credentials, identities and push approvals for macOS</p>
 <p align="center">
-  <strong><a href="https://github.com/gitgatehq/gitgate/releases/download/v0.1.7/GitGate-0.1.7-arm64.dmg">Download GitGate 0.1.7 for macOS</a></strong>
-  · <a href="https://github.com/gitgatehq/gitgate/releases/tag/v0.1.7">Release notes</a>
+  <strong><a href="https://github.com/gitgatehq/gitgate/releases/download/v0.1.8/GitGate-0.1.8-arm64.dmg">Download GitGate 0.1.8 for macOS</a></strong>
+  · <a href="https://github.com/gitgatehq/gitgate/releases/tag/v0.1.8">Release notes</a>
   · <a href="docs/development.md">Build from source</a>
 </p>
 <p align="center"><sub>Apple silicon &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Git 2.54+</sub></p>
@@ -14,7 +14,7 @@ GitGate is free and open source. All features work without a GitGate account.
 
 ## Install
 
-1. Download the [signed and notarized disk image](https://github.com/gitgatehq/gitgate/releases/download/v0.1.7/GitGate-0.1.7-arm64.dmg) and open it.
+1. Download the [signed and notarized disk image](https://github.com/gitgatehq/gitgate/releases/download/v0.1.8/GitGate-0.1.8-arm64.dmg) and open it.
 2. Drag **GitGate** to **Applications**. If you open GitGate directly from the disk image, choose **Déplacer dans Applications**.
 3. Launch GitGate from Applications and eject the disk image. Keep the app in place so Git can find it.
 
@@ -38,7 +38,7 @@ GitHub.com and GitLab.com are built in. Open **Comptes → + Compte**, enter a d
 
 For a self-hosted GitLab or Forgejo instance, see [private server setup](docs/development.md#browser-login). Never enter an application secret.
 
-For registered hosts, you can also start with a normal Git HTTPS command. GitGate tries anonymous reads first when no account matches. Private reads and pushes can open the account window in an interactive session. GitHub displays a device code to enter on github.com/login/device. GitLab and Forgejo return to the app from the browser. Confirm only requests you initiated. GitGate verifies your username and resumes the command. It renews expiring access tokens in the private Keychain when a refresh token is available.
+For registered hosts, you can also start with a normal Git HTTPS command. GitGate uses a working account first. If the token is missing, expired or rejected, GitGate tries reading anonymously before asking you to sign in. A successful anonymous read shows “Accès public” in the sidebar. Pushes always require authentication. GitHub displays a device code to enter on github.com/login/device. GitLab and Forgejo return to the app from the browser. Confirm only requests you initiated. GitGate verifies your username and resumes the command. It renews expiring access tokens in the private Keychain when a refresh token is available.
 
 By default, the first Git prompt applies to that repository. Check the group option to include future repositories directly in the group. For example, `git.example.org/team` includes `team/web` and `team/api`, excluding `team/mobile/ios` and other servers or ports. An explicit repository assignment wins. Change it in **Projets → Compte HTTPS**. This choice controls where GitGate uses an account. The server independently determines the token's permissions. **Forgejo OAuth can grant all of your account rights.** Consider a restricted personal token or SSH instead.
 

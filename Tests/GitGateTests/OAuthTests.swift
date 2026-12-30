@@ -105,7 +105,7 @@ import Testing
             manual.oauth = nil
             #expect(throws: Keychain.MissingItem.self) { try Keychain.read(manual) }
             let request = try AccessRequest(remote: "gitgate://" + host + "/team/web.git")
-            #expect(try TransportAccess.resolve(request: request, workspace: workspace, interactive: false) == item)
+            #expect(try pushCredential(request, workspace: workspace, interactive: false) == item)
             try store.remove(item)
             #expect(throws: Keychain.MissingItem.self) { try Keychain.read(item) }
         }

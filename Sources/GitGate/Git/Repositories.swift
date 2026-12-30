@@ -34,7 +34,7 @@ struct Repository: Identifiable, Hashable, Sendable {
         }) { return .casing }
         if target.ssh { return .ssh }
         guard connected && config.includes(.https) else { return .inactive }
-        guard let item = config.credential(for: target) else { return .missing }
+        guard let item = config.credential(for: target) else { return .noAccount }
         if item.expired { return .expired }
         return .matched
     }
@@ -44,7 +44,8 @@ enum RepoStatus: String {
     case matched = "Configuré", uninitialized = "Non initialisé"
     case casing = "Casse à vérifier", rejected = "Refusé"
     case expired = "Expiré", local = "Local", unsupported = "Hors gestion", ssh = "SSH"
-    case missing = "Jeton requis", inactive = "HTTPS inactif"
+    case noAccount = "Sans compte", publicRead = "Accès public"
+    case missing = "Jeton absent", inactive = "HTTPS inactif"
 
     var warning: Bool { [.expired, .missing, .casing, .rejected].contains(self) }
 }

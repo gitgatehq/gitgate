@@ -112,7 +112,7 @@ struct ImportReview: View {
                 Text("Sélectionnez les accès à copier. Les originaux resteront dans le trousseau.")
                     .foregroundStyle(Color.secondary)
                 if candidates.isEmpty {
-                    Text("Aucun jeton unique trouvé pour les dépôts HTTPS sans accès.")
+                    Text("Aucun jeton unique trouvé pour les dépôts HTTPS sans compte associé.")
                 } else {
                     ScrollView {
                         ForEach(candidates.keys.sorted(by: { $0.path < $1.path }), id: \.self) { target in

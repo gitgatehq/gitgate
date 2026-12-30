@@ -46,6 +46,7 @@ final class Store {
     }
     private(set) var config = Configuration()
     private(set) var repositories: [Repository] = []
+    private var publicReads: Set<String> = []
     private(set) var activity: [UUID: Activity] = [:]
     private(set) var global = GitAuthor()
     private let helper: Bool
@@ -71,6 +72,7 @@ final class Store {
             config = try workspace.load()
             connected = try workspace.git.isConnected(to: workspace.includeURL)
             needsReconnect = connected && !workspace.rulesMatch(config)
+            publicReads = Set(workspace.publicReads)
             activity = Dictionary(uniqueKeysWithValues: config.credentials.map { ($0.id, workspace.activity($0.id)) })
             if !helper {
                 let author = try workspace.git.globalAuthor()
@@ -299,11 +301,16 @@ final class Store {
 extension Store {
     func status(for row: Repository) -> RepoStatus {
         if needsReconnect, row.target?.ssh == false { return .inactive }
-        if enabled(.https), let target = row.target, let item = config.credential(for: target) {
-            if activity[item.id]?.rejected.contains(target.repo) == true { return .rejected }
-            if (try? Keychain.requireItem(item)) == nil { return .missing }
+        var status = row.status(config, connected: connected)
+        guard let target = row.target, !target.ssh, enabled(.https) else { return status }
+        if status == .matched, let item = config.credential(for: target) {
+            if activity[item.id]?.rejected.contains(target.repo) == true { status = .rejected }
+            else if (try? Keychain.requireItem(item)) == nil { status = .missing }
         }
-        return row.status(config, connected: connected)
+        if [.noAccount, .expired, .rejected, .missing].contains(status), publicReads.contains(target.path) {
+            return .publicRead
+        }
+        return status
     }
 
     /* Push approvals follow the remote destination across clones and worktrees. */

@@ -48,30 +48,51 @@ import Foundation
         }
     }
 
-    /* Anonymous discovery is read-only. Reauthentication can repeat discovery,
-       never a push or a pack upload. */
+    /*
+     * Only discovery can retry. Keep the selected access for the entire
+     * exchange so neither a pack upload nor a push is ever replayed.
+     */
     static func discover(_ request: AccessRequest, workspace: Workspace, push: Bool, interactive: Bool,
-                         probe: (HTTPSAccess) throws -> Data = { try $0.discover() }) throws -> (HTTPSAccess, Data) {
+                         probe: (HTTPSAccess) throws -> Data = { try $0.discover() },
+                         prompt: @MainActor (Workspace, AccessRequest, Credential?) throws -> Void = AccessWindow.show) throws -> (HTTPSAccess, Data) {
         let target = request.target
         let config = try workspace.load()
+        guard config.includes(.https), try workspace.git.isConnected(to: workspace.includeURL) else {
+            throw GateError("GitGate est déconnecté.")
+        }
         let current = config.credential(for: target)
-        func attempt(_ item: Credential?) throws -> (HTTPSAccess, Data) {
+
+        func attempt(_ item: Credential?) throws -> (HTTPSAccess, Data)? {
             let server = HTTPSAccess(workspace: workspace, item: item, target: target, push: push)
-            return (server, try probe(server))
+            do {
+                let refs = try probe(server)
+                if item == nil { try? workspace.recordPublicRead(target, allowed: true) }
+                return (server, refs)
+            } catch is Keychain.MissingItem {
+                return nil
+            } catch is Workspace.OAuthExpired, is HTTPSAccess.AuthenticationRequired {
+                if let item { try? workspace.record(.rejected, for: item, repo: target.repo) }
+                else { try? workspace.recordPublicRead(target, allowed: false) }
+                return nil
+            }
         }
-        if !push, current == nil, config.clients[target.scope.host] != nil {
-            do { return try attempt(nil) }
-            catch is HTTPSAccess.AuthenticationRequired { /* Private repository. */ }
+
+        if let current, !request.accepts(current.account) {
+            throw GateError("L’identifiant Git diffère du compte enregistré.")
         }
-        let item = try TransportAccess.resolve(request: request, workspace: workspace, interactive: interactive)
-        do { return try attempt(item) }
-        catch is Workspace.OAuthExpired {
-            try? workspace.record(.rejected, for: item, repo: target.repo)
-        } catch is HTTPSAccess.AuthenticationRequired {
-            guard interactive, current == item else { throw HTTPSAccess.AuthenticationRequired() }
-        }
-        guard interactive else { throw HTTPSAccess.AuthenticationRequired() }
-        return try attempt(TransportAccess.resolve(request: request, workspace: workspace, interactive: true))
+        if let current, !current.expired, !workspace.activity(current.id).rejected.contains(target.repo),
+           let result = try attempt(current) { return result }
+        if !push, current != nil || config.clients[target.scope.host] != nil,
+           let result = try attempt(nil) { return result }
+
+        guard interactive else { throw GateError("Ouvrez GitGate pour configurer ce dépôt.") }
+        try prompt(workspace, request, current)
+        let updated = try workspace.load()
+        guard updated.includes(.https), try workspace.git.isConnected(to: workspace.includeURL),
+              let saved = updated.credential(for: target) else { throw GateError("GitGate déconnecté.") }
+        guard !saved.expired, request.accepts(saved.account) else { throw GateError("Accès refusé.") }
+        guard let result = try attempt(saved) else { throw HTTPSAccess.AuthenticationRequired() }
+        return result
     }
 
     /* send-pack and fetch-pack exchange one or more framed requests, followed

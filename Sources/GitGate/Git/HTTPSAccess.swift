@@ -48,8 +48,10 @@ import Foundation
 
     private func send(_ body: Data?, reviewed: Configuration? = nil) throws -> Data {
         let config = try workspace.load()
-        guard reviewed == nil || reviewed == config, config.includes(.https), config.credential(for: target) == item, item?.expired != true,
-              item != nil || (!push && config.clients[target.scope.host] != nil),
+        let current = config.credential(for: target)
+        let permitted = if let item { item == current && !item.expired }
+                        else { !push && (current != nil || config.clients[target.scope.host] != nil) }
+        guard reviewed == nil || reviewed == config, config.includes(.https), permitted,
               try workspace.git.isConnected(to: workspace.includeURL),
               let url = URL(string: "https://\(target.path).git/" + (body == nil ? "info/refs?service=\(service)" : service))
         else { throw GateError("Accès HTTPS indisponible.") }
@@ -72,13 +74,13 @@ import Foundation
             request.setValue("Basic " + credentials.base64EncodedString(), forHTTPHeaderField: "Authorization")
         }
         let (data, response) = try HTTP.send(request)
-        if body == nil, [401, 403, 404].contains(response.statusCode) {
-            if let item { try? workspace.record(.rejected, for: item, repo: target.repo) }
-            throw AuthenticationRequired()
+        if [401, 403, 404].contains(response.statusCode) {
+            if body == nil { throw AuthenticationRequired() }
+            if item == nil { try? workspace.recordPublicRead(target, allowed: false) }
         }
         if response.statusCode == 401, let item {
             try? workspace.record(.rejected, for: item, repo: target.repo)
-            throw GateError("Jeton refusé. Remplacez-le dans GitGate.")
+            throw GateError(push ? "Jeton refusé. Remplacez-le dans GitGate." : "Accès refusé en cours de lecture. Relancez la commande Git.")
         }
         let type = body == nil ? "advertisement" : "result"
         guard response.statusCode == 200, response.mimeType == "application/x-\(service)-\(type)" else {

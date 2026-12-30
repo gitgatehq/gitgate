@@ -87,3 +87,101 @@ import Testing
         #expect(try git.run(["cat-file", "-t", oid], in: clone) == "commit\n")
     }
 }
+
+/*
+ * Public access is learned from Git, independently of credential health.
+ */
+@MainActor @Test func readFallsBackBeforeLogin() throws {
+    try withWorkspace { workspace, repo in
+        let request = try AccessRequest(remote: "gitgate://forge.example.org/team/web.git")
+        let target = request.target
+        let item = Credential(scope: target.scope, repositories: [], account: "test")
+        try workspace.save(Configuration(credentials: [item]))
+        try workspace.git.connect(true, to: workspace.includeURL)
+        let row = Repository(directory: repo, remote: "origin", target: target, author: "", email: "")
+        var attempts: [Credential?] = []
+        var prompts = 0
+        @MainActor func read(rejectToken: Bool, isPublic: Bool) throws -> HTTPSAccess {
+            try RemoteTransport.discover(request, workspace: workspace, push: false, interactive: true) { access in
+                attempts.append(access.item)
+                if access.item == nil ? !isPublic : rejectToken { throw HTTPSAccess.AuthenticationRequired() }
+                return Data()
+            } prompt: { _, _, previous in
+                #expect(previous == item)
+                prompts += 1
+                throw GateError("Cancelled")
+            }.0
+        }
+
+        #expect(try read(rejectToken: false, isPublic: true).item == item)
+        #expect(attempts == [item])
+        #expect(workspace.publicReads.isEmpty)
+        attempts.removeAll()
+        #expect(try read(rejectToken: true, isPublic: true).item == nil)
+        #expect(attempts == [item, nil])
+        #expect(workspace.activity(item.id).rejected == ["web"])
+        let store = Store(workspace: workspace, helper: true)
+        #expect(store.status(for: row) == .publicRead)
+        #expect(throws: GateError.self) { try pushCredential(request, workspace: workspace, interactive: false) }
+        #expect(prompts == 0)
+
+        attempts.removeAll()
+        #expect(throws: GateError.self) { try read(rejectToken: true, isPublic: false) }
+        #expect(attempts == [nil])
+        #expect(prompts == 1)
+        store.refresh()
+        #expect(store.status(for: row) == .rejected)
+    }
+}
+
+@MainActor @Test func expiredTokenAndMissingAccountAllowPublicReads() throws {
+    try withWorkspace { workspace, repo in
+        let request = try AccessRequest(remote: "gitgate://github.com/team/web.git")
+        let target = request.target
+        let row = Repository(directory: repo, remote: "origin", target: target, author: "", email: "")
+        let expired = Credential(scope: target.scope, repositories: ["web"], account: "test", expiry: .distantPast)
+        try workspace.save(Configuration())
+        try workspace.git.connect(true, to: workspace.includeURL)
+        let store = Store(workspace: workspace, helper: true)
+        #expect(store.status(for: row) == .noAccount)
+        #expect(!store.status(for: row).warning)
+        for credentials in [[], [expired]] {
+            try store.commit(Configuration(credentials: credentials))
+            let (access, _) = try RemoteTransport.discover(request, workspace: workspace, push: false, interactive: false) { access in
+                #expect(access.item == nil)
+                return Data()
+            }
+            #expect(access.item == nil)
+            store.refresh()
+            #expect(store.status(for: row) == .publicRead)
+            #expect(workspace.publicReads == [target.path])
+        }
+    }
+}
+
+@MainActor @Test func onlyCredentialFailuresRetryAnonymously() throws {
+    try withWorkspace { workspace, _ in
+        let request = try AccessRequest(remote: "gitgate://github.com/team/web.git")
+        let item = Credential(scope: request.target.scope, repositories: [], account: "test")
+        try workspace.save(Configuration(credentials: [item]))
+        try workspace.git.connect(true, to: workspace.includeURL)
+        var attempts: [Credential?] = []
+        @MainActor func read(_ failure: Error) throws {
+            attempts.removeAll()
+            _ = try RemoteTransport.discover(request, workspace: workspace, push: false, interactive: true) { access in
+                attempts.append(access.item)
+                if access.item != nil { throw failure }
+                return Data()
+            } prompt: { _, _, _ in
+                Issue.record("Unexpected login")
+            }
+        }
+        #expect(throws: URLError.self) { try read(URLError(.timedOut)) }
+        #expect(attempts == [item])
+        try read(Keychain.MissingItem())
+        #expect(attempts == [item, nil])
+        try read(Workspace.OAuthExpired())
+        #expect(attempts == [item, nil])
+        #expect(workspace.activity(item.id).rejected == ["web"])
+    }
+}

@@ -60,12 +60,11 @@ struct KeychainFixture {
             defer { for item in store.config.credentials { try? Keychain.remove(item) } }
             let match = try #require(KeychainImport.matches(for: request, in: store.config).first)
             #expect(try workspace.load().credentials.isEmpty)
-            let first = try TransportAccess.resolve(request: request, workspace: workspace,
-                                                    interactive: true) { _, _, _ in
+            let first = try pushCredential(request, workspace: workspace, interactive: true) { _, _, _ in
                 try match.save(to: store)
             }
             #expect(try Keychain.read(first) == Data(secret.utf8))
-            let again = try TransportAccess.resolve(request: request, workspace: workspace, interactive: false)
+            let again = try pushCredential(request, workspace: workspace, interactive: false)
             #expect(again == first)
             let other = try fixture.request("team/api.git")
             #expect(store.config.credential(for: other.target) == nil)
@@ -90,7 +89,7 @@ struct KeychainFixture {
             try match.save(to: store, allRepositories: true)
 
             @MainActor func access(_ request: AccessRequest) throws -> Credential {
-                try TransportAccess.resolve(request: request, workspace: workspace, interactive: false)
+                try pushCredential(request, workspace: workspace, interactive: false)
             }
             let first = try access(request)
             #expect(try access(fixture.request("team/mobile/api.git")) == first)
@@ -198,7 +197,7 @@ extension KeychainImportTests {
         var config = try workspace.load()
         config.pushRules[request.target.path] = PushRule(branches: ["production": .touch, "release": .touch])
         try store.commit(config)
-        let item = try TransportAccess.resolve(request: request, workspace: workspace, interactive: false)
+        let item = try pushCredential(request, workspace: workspace, interactive: false)
         #expect(item == config.credentials.first)
         let zero = String(repeating: "0", count: 40)
         let sha = String(repeating: "a", count: 40)

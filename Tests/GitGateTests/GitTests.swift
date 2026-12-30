@@ -233,7 +233,7 @@ func disposableKeychainEntry() throws {
         #expect(try value("user.email").isEmpty)
         let request = AccessRequest(target: try #require(Destination(remote: "https://github.com/team/code")))
         #expect(throws: GateError.self) {
-            try TransportAccess.resolve(request: request, workspace: workspace, interactive: true) { _, _, _ in
+            try pushCredential(request, workspace: workspace, interactive: true) { _, _, _ in
                 Issue.record("Disabled HTTPS must not prompt")
             }
         }

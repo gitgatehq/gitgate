@@ -27,7 +27,7 @@ extension Store {
 extension RepoStatus {
     var dot: Color {
         if warning { return Palette.apricot }
-        return self == .matched || self == .ssh ? Palette.mint : Palette.muted
+        return [.matched, .ssh, .publicRead].contains(self) ? Palette.mint : Palette.muted
     }
 }
 

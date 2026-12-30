@@ -103,6 +103,10 @@ struct ProjectDetail: View {
                             Text(item.displayName)
                             Text(item.account + (item.repositories.isEmpty ? " · Hérité" : ""))
                                 .font(.caption).foregroundStyle(Palette.muted)
+                            if item.expired || store.activity[item.id]?.rejected.contains(target.repo) == true {
+                                Text(item.expired ? "Jeton expiré" : "Accès refusé pour ce compte")
+                                    .font(.caption).foregroundStyle(Palette.apricot)
+                            }
                         }
                     } else {
                         Text("Associer un compte").foregroundStyle(Palette.lilac)

@@ -170,7 +170,19 @@ private func response(_ code: Int, _ headers: [String: String] = [:]) throws -> 
     #expect(throws: GateError.self) { try config.validate() }
 }
 
-/* Run the real helper and Keychain using synthetic, disposable items. */
+/* Exercise authenticated discovery with the test Keychain and no network. */
+@MainActor func pushCredential(_ request: AccessRequest, workspace: Workspace, interactive: Bool,
+                               prompt: @MainActor (Workspace, AccessRequest, Credential?) throws -> Void = { _, _, _ in
+                                   Issue.record("Unexpected login")
+                               }) throws -> Credential {
+    let (access, _) = try RemoteTransport.discover(request, workspace: workspace, push: true,
+                                                    interactive: interactive, probe: { access in
+        try Keychain.requireItem(#require(access.item))
+        return Data()
+    }, prompt: prompt)
+    return try #require(access.item)
+}
+
 @Test @MainActor func cancelledAndNoninteractiveRequestsFailClosed() throws {
     try withWorkspace { workspace, _ in
         let store = Store(workspace: workspace)
@@ -178,7 +190,7 @@ private func response(_ code: Int, _ headers: [String: String] = [:]) throws -> 
         var prompts = 0
         @MainActor func request(_ host: String, interactive: Bool) throws {
             let input = AccessRequest(target: try #require(Destination(host: host, path: "team/web.git")))
-            _ = try TransportAccess.resolve(request: input, workspace: workspace, interactive: interactive) { _, _, _ in
+            _ = try pushCredential(input, workspace: workspace, interactive: interactive) { _, _, _ in
                 prompts += 1
                 throw GateError("Cancelled")
             }
@@ -204,7 +216,7 @@ private func response(_ code: Int, _ headers: [String: String] = [:]) throws -> 
         defer { for item in saved { try? Keychain.remove(item) } }
         @MainActor func request(_ repo: String = "web") throws -> Credential {
             let input = AccessRequest(target: try #require(Destination(host: "github.com", path: "team/\(repo).git")))
-            return try TransportAccess.resolve(request: input, workspace: workspace, interactive: true) { _, request, old in
+            return try pushCredential(input, workspace: workspace, interactive: true) { _, request, old in
                 prompts += 1
                 let token = Credential(scope: request.target.scope, repositories: [], account: "test")
                 saved.append(token)
@@ -265,7 +277,7 @@ private func response(_ code: Int, _ headers: [String: String] = [:]) throws -> 
         for account in ["wrong", "test"] {
             let input = AccessRequest(target: try #require(Destination(host: "github.com", path: "team/web.git")), username: account)
             #expect(throws: GateError.self) {
-                try TransportAccess.resolve(request: input, workspace: workspace, interactive: true) { _, _, previous in
+                try pushCredential(input, workspace: workspace, interactive: true) { _, _, previous in
                     #expect(account == "test")
                     #expect(previous == item)
                     prompts += 1
