@@ -1,5 +1,3 @@
-GitGate now uses personal access tokens for GitHub over HTTPS. You no longer need to install a GitHub App on a repository or organization.
+GitGate now validates the entire workspace as saved. A workspace containing a GitHub App session will fail to load. GitGate leaves the file unchanged.
 
-If you previously signed in through the GitHub App, open **Comptes → + Compte** and add a token for the repositories you use. Private reads require read access to Contents. Pushes require write access.
-
-Existing personal tokens, SSH keys, GitLab and Forgejo sign-ins, and push approval rules remain in place. Public repositories still support anonymous reads.
+**Before updating**, remove any GitHub browser accounts from **Comptes** in your current version. For GitHub over HTTPS, add a personal access token. If you already use tokens or SSH for GitHub, no changes are needed.

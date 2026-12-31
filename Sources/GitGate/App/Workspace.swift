@@ -17,9 +17,7 @@ struct Workspace: Sendable {
 
     func load() throws -> Configuration {
         guard FileManager.default.fileExists(atPath: configURL.path) else { return Configuration() }
-        var config = try JSONDecoder().decode(Configuration.self, from: Data(contentsOf: configURL))
-        // Discard revoked browser sessions without disabling unrelated accounts or push rules.
-        config.credentials.removeAll { $0.oauth?.provider == .github }
+        let config = try JSONDecoder().decode(Configuration.self, from: Data(contentsOf: configURL))
         try config.validate()
         return config
     }

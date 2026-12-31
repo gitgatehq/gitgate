@@ -142,20 +142,3 @@ import Testing
     #expect(mixed.clients["gitlab.com"] == config.clients["gitlab.com"])
     #expect(mixed.clients["git.example.org"] == custom)
 }
-
-@Test func githubTokensAndPushRulesSurviveRemovalOfBrowserSessions() throws {
-    try withWorkspace { workspace, _ in
-        let scope = try Scope("github.com/team")
-        let token = Credential(scope: scope, repositories: ["app"], account: "user", provider: .github)
-        let config = Configuration(credentials: [token], pushRules: ["github.com/team/app": PushRule(mode: .ask)])
-        try workspace.save(config)
-        var saved = config
-        saved.credentials.append(Credential(scope: scope, repositories: [], account: "user", provider: .github,
-                                            oauth: OAuthClient(provider: .github, id: "retired")))
-        #expect(throws: GateError.self) { try saved.validate() }
-        try JSONEncoder().encode(saved).write(to: workspace.configURL)
-        #expect(try workspace.load() == config)
-        try workspace.save(config, replacing: config)
-        #expect(try JSONDecoder().decode(Configuration.self, from: Data(contentsOf: workspace.configURL)) == config)
-    }
-}
