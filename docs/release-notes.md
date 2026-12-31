@@ -1,5 +1,5 @@
-GitGate now tries anonymous access before asking you to sign in when a token is missing, expired or rejected. If your account works, GitGate uses it directly for clones, fetches and pulls.
+GitGate now uses personal access tokens for GitHub over HTTPS. You no longer need to install a GitHub App on a repository or organization.
 
-The sidebar shows “Sans compte” when no account is linked and “Accès public” after a successful anonymous read. Expired or rejected tokens remain visible in the project details.
+If you previously signed in through the GitHub App, open **Comptes → + Compte** and add a token for the repositories you use. Private reads require read access to Contents. Pushes require write access.
 
-Pushes still require authentication and follow your existing approval rules.
+Existing personal tokens, SSH keys, GitLab and Forgejo sign-ins, and push approval rules remain in place. Public repositories still support anonymous reads.

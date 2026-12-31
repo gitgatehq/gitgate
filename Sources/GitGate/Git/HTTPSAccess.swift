@@ -50,7 +50,7 @@ import Foundation
         let config = try workspace.load()
         let current = config.credential(for: target)
         let permitted = if let item { item == current && !item.expired }
-                        else { !push && (current != nil || config.clients[target.scope.host] != nil) }
+                        else { !push && (current != nil || config.managedHosts.contains(target.scope.host)) }
         guard reviewed == nil || reviewed == config, config.includes(.https), permitted,
               try workspace.git.isConnected(to: workspace.includeURL),
               let url = URL(string: "https://\(target.path).git/" + (body == nil ? "info/refs?service=\(service)" : service))
@@ -68,7 +68,7 @@ import Foundation
             request.httpBody = body
         }
         if let item {
-            let username = item.oauth?.provider == .gitlab ? "oauth2" : item.oauth?.provider == .github ? "x-access-token" : item.account
+            let username = item.oauth?.provider == .gitlab ? "oauth2" : item.account
             var credentials = Data((username + ":").utf8)
             credentials.append(try workspace.accessToken(item))
             request.setValue("Basic " + credentials.base64EncodedString(), forHTTPHeaderField: "Authorization")

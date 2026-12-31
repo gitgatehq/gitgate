@@ -10,26 +10,24 @@ struct OAuthClient: Codable, Equatable, Sendable {
     var name: String { provider == .forgejo ? "Forgejo" : provider.rawValue }
 
     func validate(host: String) throws {
-        guard try Scope.server(host) == host, provider != .git,
+        guard try Scope.server(host) == host, provider == .gitlab || provider == .forgejo,
               Provider.choices(for: host).contains(provider),
               id.wholeMatch(of: /[A-Za-z0-9._-]{1,256}/) != nil else {
             throw GateError("Vérifiez le serveur, le fournisseur et le Client ID public.")
         }
     }
 
-    // Public desktop identifiers. No application secret is needed for either flow.
     static let bundled = [
-        "github.com": OAuthClient(provider: .github, id: "Iv23liRHZBoIOdPXFRpS"),
         "gitlab.com": OAuthClient(provider: .gitlab, id: "d63d5a2a2a0faa87a0c523285398a077b561ac4c2562c79f34df8bbbce49c5eb")
     ]
 
-    func request(host: String, fields: [String: String], device: Bool = false) throws -> URLRequest {
+    func request(host: String, fields: [String: String]) throws -> URLRequest {
         try validate(host: host)
-        let path = device ? "/login/device/code" : provider == .gitlab ? "/oauth/token" : "/login/oauth/access_token"
+        let path = provider == .gitlab ? "/oauth/token" : "/login/oauth/access_token"
         guard let url = URL(string: "https://\(host)\(path)") else { throw GateError("Serveur invalide.") }
         var values = fields
         values["client_id"] = id
-        if provider != .github { values["redirect_uri"] = Self.callback }
+        values["redirect_uri"] = Self.callback
         var form = URLComponents()
         form.queryItems = values.map { URLQueryItem(name: $0.key, value: $0.value) }
         var request = URLRequest(url: url, timeoutInterval: 20)
@@ -43,6 +41,10 @@ struct OAuthClient: Codable, Equatable, Sendable {
 }
 
 extension Configuration {
+    var managedHosts: Set<String> {
+        Set(Provider.hosted.keys).union(clients.keys)
+    }
+
     var clients: [String: OAuthClient] {
         OAuthClient.bundled.merging(oauthClients ?? [:]) { builtIn, _ in builtIn }
     }

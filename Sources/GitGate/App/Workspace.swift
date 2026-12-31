@@ -17,7 +17,9 @@ struct Workspace: Sendable {
 
     func load() throws -> Configuration {
         guard FileManager.default.fileExists(atPath: configURL.path) else { return Configuration() }
-        let config = try JSONDecoder().decode(Configuration.self, from: Data(contentsOf: configURL))
+        var config = try JSONDecoder().decode(Configuration.self, from: Data(contentsOf: configURL))
+        // Discard revoked browser sessions without disabling unrelated accounts or push rules.
+        config.credentials.removeAll { $0.oauth?.provider == .github }
         try config.validate()
         return config
     }
@@ -108,7 +110,7 @@ struct Workspace: Sendable {
         var rules = "# Managed by GitGate\n"
         let shellPath = executable.replacingOccurrences(of: "'", with: "'\\''")
         if config.includes(.https) {
-            var prefixes = Set(config.clients.keys.map { $0 + "/" })
+            var prefixes = Set(config.managedHosts.map { $0 + "/" })
             for item in config.credentials {
                 let base = item.scope.path + "/"
                 if item.repositories.isEmpty { prefixes.insert(base) }

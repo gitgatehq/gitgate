@@ -96,7 +96,7 @@ struct TokenEditor: View {
                 destinationField.disabled(connecting)
                 if destination.isEmpty {
                     HStack {
-                        ForEach(OAuthClient.bundled.keys.sorted(), id: \.self) { host in
+                        ForEach(Provider.hosted.keys.sorted(), id: \.self) { host in
                             Button(Provider.suggested(for: host).rawValue) { destination = host }
                         }
                     }.buttonStyle(.link)
@@ -104,7 +104,7 @@ struct TokenEditor: View {
             }
             if matches.isEmpty { accountPicker.disabled(connecting) }
             if selected == nil && item == nil {
-                if let scope, scope.owner.isEmpty, OAuthClient.bundled[scope.host] != nil {
+                if let scope, scope.owner.isEmpty, Provider.hosted[scope.host] != nil {
                     Text("Ajoutez /organisation ou /utilisateur après le serveur.").font(.callout).foregroundStyle(.secondary)
                 } else {
                     repositoryScope.disabled(connecting)
@@ -230,7 +230,7 @@ struct TokenEditor: View {
             if item == nil && request == nil && scope == nil {
                 Button("Importer du trousseau…") { reviewingImport = true }.buttonStyle(.link)
             }
-            if scope != nil && client == nil && finish == nil && selected == nil && matches.isEmpty {
+            if let scope, Provider.hosted[scope.host] == nil, client == nil, finish == nil, selected == nil, matches.isEmpty {
                 Button("Configurer un serveur privé…") { settings = true }.buttonStyle(.link)
             }
             Spacer(minLength: 0)

@@ -11,19 +11,7 @@ struct BrowserLogin: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let login {
-                if let code = login.code {
-                    Text("Saisissez ce code sur github.com/login/device")
-                    HStack {
-                        Text(code).font(.title2.monospaced().bold()).tracking(2).textSelection(.enabled)
-                        Button("Copier") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(code, forType: .string)
-                        }.buttonStyle(.link)
-                        Spacer()
-                        Link("Ouvrir GitHub ↗", destination: URL(string: "https://github.com/login/device")!)
-                    }
-                }
+            if login != nil {
                 HStack {
                     ProgressView().controlSize(.small)
                     Text("En attente de \(client.name)…").foregroundStyle(.secondary)

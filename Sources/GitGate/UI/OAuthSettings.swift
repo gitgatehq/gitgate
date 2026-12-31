@@ -9,7 +9,7 @@ struct OAuthSettings: View {
     @State private var error: String?
 
     private var server: String { host.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-    private var builtIn: Bool { OAuthClient.bundled[server] != nil }
+    private var builtIn: Bool { Provider.hosted[server] != nil }
     private var client: OAuthClient {
         OAuthClient(provider: provider,
                     id: clientID.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -18,8 +18,8 @@ struct OAuthSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             DetailTitle(icon: "network", name: "Connexion par navigateur",
-                        subtitle: "GitHub.com et GitLab.com sont déjà configurés.")
-            ForEach((store.config.oauthClients ?? [:]).keys.filter { OAuthClient.bundled[$0] == nil }.sorted(), id: \.self) { key in
+                        subtitle: "GitLab.com est déjà configuré.")
+            ForEach((store.config.oauthClients ?? [:]).keys.filter { Provider.hosted[$0] == nil }.sorted(), id: \.self) { key in
                 HStack {
                     Button(key) { host = key }.buttonStyle(.link)
                     Spacer()
@@ -31,7 +31,7 @@ struct OAuthSettings: View {
                 TextField("git.exemple.fr", text: $host)
             }
             if builtIn {
-                Text("Utilisez directement Comptes → Ajouter un compte.").foregroundStyle(Palette.mint)
+                Text(server == "github.com" ? "GitHub utilise un jeton personnel dans Comptes." : "Utilisez directement Comptes → Ajouter un compte.").foregroundStyle(Palette.mint)
             } else {
                 Picker("Service", selection: $provider) {
                     Text("GitLab").tag(Provider.gitlab)

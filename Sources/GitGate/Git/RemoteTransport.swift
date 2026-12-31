@@ -82,7 +82,7 @@ import Foundation
         }
         if let current, !current.expired, !workspace.activity(current.id).rejected.contains(target.repo),
            let result = try attempt(current) { return result }
-        if !push, current != nil || config.clients[target.scope.host] != nil,
+        if !push, current != nil || config.managedHosts.contains(target.scope.host),
            let result = try attempt(nil) { return result }
 
         guard interactive else { throw GateError("Ouvrez GitGate pour configurer ce dépôt.") }

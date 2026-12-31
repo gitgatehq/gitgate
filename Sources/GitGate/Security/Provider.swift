@@ -16,12 +16,10 @@ enum Provider: String, Codable, Sendable {
     case forgejo = "Forgejo / Gitea"
     case github = "GitHub"
 
+    static let hosted: [String: Provider] = ["github.com": .github, "gitlab.com": .gitlab]
+
     static func suggested(for host: String) -> Provider {
-        switch host {
-        case "gitlab.com": .gitlab
-        case "github.com": .github
-        default: .git
-        }
+        hosted[host] ?? .git
     }
 
     static func choices(for host: String) -> [Provider] {
@@ -95,7 +93,7 @@ enum Provider: String, Codable, Sendable {
         }
         var result = item
         result.account = name
-        if self == .github && item.oauth == nil {
+        if self == .github {
             if let raw = response.value(forHTTPHeaderField: "GitHub-Authentication-Token-Expiration") {
                 let formatter = DateFormatter()
                 formatter.locale = Locale(identifier: "en_US_POSIX")
