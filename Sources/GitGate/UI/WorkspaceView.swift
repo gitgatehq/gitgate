@@ -121,6 +121,9 @@ struct WorkspaceView: View {
             .padding(3)
             .background(Color.black.opacity(0.27), in: .capsule)
         }
+        if #available(macOS 26, *) {
+            ToolbarSpacer(.flexible, placement: .primaryAction)
+        }
         ToolbarItem(placement: .primaryAction) {
             let projects = store.tab == .projects
             let addTitle = projects ? "Ajouter un projet" : "Ajouter un compte"
