@@ -4,8 +4,8 @@
 <h1 align="center">GitGate</h1>
 <p align="center">Git credentials, identities and push approvals for macOS</p>
 <p align="center">
-  <strong><a href="https://github.com/gitgatehq/gitgate/releases/download/v0.1.10/GitGate-0.1.10-arm64.dmg">Download GitGate 0.1.10 for macOS</a></strong>
-  · <a href="https://github.com/gitgatehq/gitgate/releases/tag/v0.1.10">Release notes</a>
+  <strong><a href="https://github.com/gitgatehq/gitgate/releases/download/v0.1.11/GitGate-0.1.11-arm64.dmg">Download GitGate 0.1.11 for macOS</a></strong>
+  · <a href="https://github.com/gitgatehq/gitgate/releases/tag/v0.1.11">Release notes</a>
   · <a href="docs/development.md">Build from source</a>
 </p>
 <p align="center"><sub>Apple silicon &nbsp; · &nbsp; macOS 14+ &nbsp; · &nbsp; Git 2.54+</sub></p>
@@ -14,7 +14,7 @@ GitGate is free and open source. All features work without a GitGate account.
 
 ## Install
 
-1. Download the [signed and notarized disk image](https://github.com/gitgatehq/gitgate/releases/download/v0.1.10/GitGate-0.1.10-arm64.dmg) and open it.
+1. Download the [signed and notarized disk image](https://github.com/gitgatehq/gitgate/releases/download/v0.1.11/GitGate-0.1.11-arm64.dmg) and open it.
 2. Drag **GitGate** to **Applications**. If you open GitGate directly from the disk image, choose **Déplacer dans Applications**.
 3. Launch GitGate from Applications and eject the disk image. Keep the app in place so Git can find it.
 

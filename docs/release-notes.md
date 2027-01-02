@@ -1,3 +1,3 @@
-GitGate now validates the entire workspace as saved. A workspace containing a GitHub App session will fail to load. GitGate leaves the file unchanged.
+On macOS 26 and later, GitGate adds flexible space between the centered Projects and Accounts tabs and the add button to keep **+ Projet** or **+ Compte** at the right edge of the toolbar.
 
-**Before updating**, remove any GitHub browser accounts from **Comptes** in your current version. For GitHub over HTTPS, add a personal access token. If you already use tokens or SSH for GitHub, no changes are needed.
+**Upgrading from a version earlier than 0.1.10?** Remove any GitHub browser accounts from **Comptes** before updating. GitGate cannot open a workspace that still contains a GitHub App session. Personal access tokens and SSH are unaffected.
